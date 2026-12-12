@@ -1,0 +1,1231 @@
+/* =====================================================================
+   app.js — 프라임에셋 227본부 OO지사 커뮤니티
+   화면 렌더링 · 모달 · 검색/필터 · 로그인 · 글쓰기 · 설정
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  /* ---------------------------------------------------------------- 유틸 */
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+  const nl2p = (t) => String(t || '').split(/\n+/).map((l) => l.trim()).filter(Boolean)
+    .map((l) => `<p>${esc(l)}</p>`).join('');
+  const num = (n) => (n == null ? '0' : Number(n).toLocaleString('ko-KR'));
+  const initial = (name) => String(name || '?').trim().charAt(0);
+  const fmtDate = (iso) => {
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    return `${d.getMonth() + 1}.${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const fmtFull = (iso) => {
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  /* ------------------------------------------------------------- 아이콘 */
+  const I = {
+    chat: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a7.5 7.5 0 0 1-10.9 6.7L4 20l1.3-4.6A7.5 7.5 0 1 1 20 12z"/></svg>',
+    phone: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h3l1.6 4-2 1.4a11 11 0 0 0 5 5l1.4-2 4 1.6v3a2 2 0 0 1-2.2 2A16 16 0 0 1 4.5 5.7a2 2 0 0 1 2-2.2z"/></svg>',
+    sms: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+    lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>',
+    crown: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-1.8 11H4.8z"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+    pencil: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4l10-10-4-4L4 16z"/></svg>',
+    trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9 7V4.5h6V7M7 7l1 13h8l1-13"/></svg>',
+    film: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/></svg>',
+    drive: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3.5h6l6 10.5-3 5.5H6l-3-5.5z"/><path d="M9 3.5L6 19.5M15 3.5l6 10.5M3 13.5h14"/></svg>',
+    file: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3H6v18h12V8z"/><path d="M13 3v5h5"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l1.8-1.3-2-3.4-2.1.9a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.8a7 7 0 0 0-2 1.2l-2.1-.9-2 3.4L5.5 10.8a7 7 0 0 0 0 2.4L3.7 14.5l2 3.4 2.1-.9a7 7 0 0 0 2 1.2l.4 2.8h4l.4-2.8a7 7 0 0 0 2-1.2l2.1.9 2-3.4-1.8-1.3c.06-.4.1-.8.1-1.2z"/></svg>',
+    empty: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4z"/><path d="M4 9h16M8 5v4"/></svg>',
+    arrow: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+    info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></svg>'
+  };
+
+  /* ------------------------------------------------------------- 카테고리 */
+  const CATS = [
+    { key: '실손·보상', cls: 't1' },
+    { key: '진단·수술', cls: 't2' },
+    { key: '자동차·운전자', cls: 't3' },
+    { key: '약관·제도', cls: 't4' },
+    { key: '지점 소식', cls: 't5' }
+  ];
+  const catCls = (k) => ((CATS.find((c) => c.key === k) || {}).cls || 't1');
+
+  /* ------------------------------------------------------------- 상태 */
+  const state = {
+    settings: {},
+    banner: [],       // 배너에 노출되는 5인
+    all: [],          // 작성자 매핑용 6계정
+    posts: [],        // 현재 화면에 보이는 글
+    category: 'all',
+    q: '',
+    sort: 'recent',
+    session: null
+  };
+
+  /* ------------------------------------------------------------- 토스트 */
+  let toastTimer = [];
+  function toast(msg, kind) {
+    const wrap = $('#toastWrap');
+    const el = document.createElement('div');
+    el.className = 'toast' + (kind ? ' ' + kind : '');
+    el.textContent = msg;
+    wrap.appendChild(el);
+    const t = setTimeout(() => { el.remove(); }, 3800);
+    toastTimer.push(t);
+    if (wrap.children.length > 3) wrap.firstElementChild.remove();
+  }
+
+  /* ------------------------------------------------------------- 모달 */
+  const modalViews = [];
+  function openModal(view, push) {
+    if (!push) modalViews.length = 0;
+    modalViews.push(view);
+    paintModal();
+  }
+  function paintModal() {
+    const v = modalViews[modalViews.length - 1];
+    const root = $('#modalRoot');
+    const box = $('#modalBox');
+    if (!v) { root.hidden = true; document.body.style.overflow = ''; return; }
+    root.hidden = false;
+    document.body.style.overflow = 'hidden';
+    box.className = 'modal ' + (v.size ? 'size-' + v.size : '');
+    $('#modalTitle').textContent = v.title || '';
+    const sub = $('#modalSub');
+    if (v.sub) { sub.hidden = false; sub.textContent = v.sub; } else { sub.hidden = true; sub.innerHTML = ''; }
+    const body = $('#modalBody');
+    body.innerHTML = v.html || '';
+    const foot = $('#modalFoot');
+    if (v.foot) { foot.hidden = false; foot.innerHTML = v.foot; } else { foot.hidden = true; foot.innerHTML = ''; }
+    body.scrollTop = 0;
+    if (typeof v.mount === 'function') v.mount(body, foot);
+    const focusable = body.querySelector('input:not([type=hidden]),textarea,select,button');
+    if (focusable && v.autofocus !== false) setTimeout(() => focusable.focus({ preventScroll: true }), 30);
+  }
+  function closeModal() {
+    const v = modalViews[modalViews.length - 1];
+    if (v && typeof v.onClose === 'function') { try { v.onClose(); } catch (e) { console.warn(e); } }
+    modalViews.pop();
+    paintModal();
+  }
+  function closeAllModals() { modalViews.length = 0; paintModal(); }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modalViews.length) { e.preventDefault(); closeModal(); }
+  });
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-close]')) { closeModal(); }
+  });
+
+  /* ------------------------------------------------------- 연락처 연결 */
+  const isPlaceholderPhone = (p) => !p || /^0?10-?0{4}-?0{4}$/.test(String(p).replace(/\s/g, ''));
+  const isPlaceholderChat = (u) => !u || /0{5,}/.test(u) || /\.\.\.$/.test(u);
+
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-contact]');
+    if (!a) return;
+    const kind = a.dataset.contact;
+    const staff = authorOf(a.dataset.id);
+    if (!staff) return;
+    if (kind === 'chat' && isPlaceholderChat(staff.open_chat_url)) {
+      e.preventDefault();
+      toast('오픈채팅 주소가 아직 등록되지 않았습니다. 지사장이 [지점·설계사 설정]에서 등록하면 바로 연결됩니다.');
+    } else if ((kind === 'tel' || kind === 'sms') && isPlaceholderPhone(staff.phone)) {
+      e.preventDefault();
+      toast('전화번호가 아직 등록되지 않았습니다(010-0000-0000). 지사장이 [지점·설계사 설정]에서 실제 번호를 넣으면 바로 연결됩니다.');
+    }
+  });
+
+  const safeUrl = (u) => (/^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '');
+
+  function contactBtns(staff, cls) {
+    if (!staff) return '';
+    const tel = String(staff.phone || '').replace(/[^\d+]/g, '');
+    const chat = safeUrl(staff.open_chat_url) || '#';
+    const c = cls || 'cb';
+    return `
+      <a class="${c} fill" href="${esc(chat)}" target="_blank" rel="noopener noreferrer" data-contact="chat" data-id="${esc(staff.id)}">${I.chat}오픈채팅</a>
+      <a class="${c}" href="tel:${esc(tel)}" data-contact="tel" data-id="${esc(staff.id)}">${I.phone}전화</a>
+      <a class="${c}" href="sms:${esc(tel)}" data-contact="sms" data-id="${esc(staff.id)}">${I.sms}문자</a>`;
+  }
+
+  function authorOf(id) {
+    const banner = state.banner.find((s) => s.id === id);
+    const basic = state.all.find((s) => s.id === id);
+    if (banner && basic) return Object.assign({}, basic, banner);
+    return banner || basic || null;
+  }
+
+  // 배너에 없는 계정(관리자)은 연락처 대신 '상담 설계사 5인' 안내를 보여줍니다.
+  const isContactless = (s) => !s || s.role === 'admin' || (!s.phone && !s.open_chat_url);
+
+  /* =================================================================
+     데이터 로드
+     ================================================================= */
+  async function boot() {
+    await DB.init();
+    state.session = DB.getSession();
+    $('#demoTag').hidden = DB.mode !== 'demo';
+    await reloadData();
+    renderAuth();
+    renderStaff();
+    renderTexts();
+    bindStatic();
+    DB.onAuth(async (sess) => {
+      state.session = sess;
+      renderAuth();
+      await reloadData();
+      renderStaff();
+      renderTexts();
+    });
+  }
+
+  async function reloadData() {
+    state.settings = await DB.getSettings();
+    state.banner = await DB.getStaff();
+    state.all = await DB.getAuthors();
+    state.posts = await DB.listPosts({ includePrivate: DB.isStaff(), sort: 'recent' });
+    renderAll();
+    renderTexts();
+  }
+
+  /* =================================================================
+     헤더 / 텍스트
+     ================================================================= */
+  function renderTexts() {
+    const s = state.settings;
+    const org = s.org_name || '프라임에셋 227본부';
+    const branch = s.branch_name || 'OO지사';
+    const tagline = s.tagline || '보험 정보 커뮤니티';
+    $('#brandName').innerHTML = `${esc(org)}<em id="brandSub">${esc(branch)} · ${esc(tagline)}</em>`;
+    document.title = `${org} ${branch} · ${tagline}`;
+    $('#footBrand').innerHTML = `${esc(org)} <span>${esc(branch)} · ${esc(tagline)}</span>`;
+    $('#footMeta').textContent = `보험모집 종사자 소속·명칭: ${org} ${branch} · 준법감시인 확인 완료 · © 2026 PRIME ASSET 227. All rights reserved.`;
+    $('#statPosts').innerHTML = `${num(state.posts.length)}<s>건</s>`;
+    $('#statConsults').innerHTML = `${esc(s.consults_count || '0')}<s>건</s>`;
+    $('#statReply').innerHTML = `${esc(s.reply_minutes || '-')}<s>분</s>`;
+    $('#heroNote').innerHTML = `<b>${esc(s.note_title || '지점 상담 시간')}</b>${esc(s.note_body || '').replace(/\n/g, '<br>')}`;
+    $('#infoHours').textContent = s.hours || '-';
+    $('#infoSat').textContent = s.saturday || '-';
+    $('#infoAddr').textContent = s.address || '-';
+    const mgr = state.banner.filter((x) => x.role === 'branch_manager').length;
+    const agents = state.banner.filter((x) => x.role === 'agent').length;
+    $('#infoPeople').textContent = `지사장 ${mgr} · 설계사 ${agents}`;
+    $('#staffCount').textContent = `${state.banner.length}인`;
+    const btn = $('#openChatAll');
+    if (btn) btn.firstChild.textContent = `${state.banner.length}인 오픈채팅 입장\n            `;
+  }
+
+  function renderAuth() {
+    const area = $('#authArea');
+    const s = state.session;
+    if (s && DB.isStaff()) {
+      const role = s.role;
+      area.innerHTML = `
+        <div class="hd-row hd-user">
+          <span class="hd-who"><span class="role-hide">${esc(s.name || '직원')}</span><em>${esc(DB.roleLabel(role))}</em></span>
+          <button class="btn-write" id="writeBtn" type="button">${I.plus}글쓰기</button>
+          ${DB.isManager() ? `<button class="btn-ghost" id="settingsBtn" type="button">설정</button>` : ''}
+          <button class="btn-ghost" id="logoutBtn" type="button">로그아웃</button>
+        </div>
+        <span class="hd-cap">${esc(DB.roleLabel(role))} 계정으로 로그인됨 · 🔒 대외비 글 열람 가능</span>`;
+    } else {
+      area.innerHTML = `
+        <div class="hd-row">
+          <button class="btn-login" id="loginBtn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="10.5" width="16" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>
+            직원 로그인
+          </button>
+        </div>
+        <span class="hd-cap">직원 전용 · 로그인하면 글쓰기가 열립니다</span>`;
+    }
+  }
+
+  function bindStatic() {
+    $('#searchForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      state.q = $('#searchInput').value.trim();
+      renderAll();
+      $('#board').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    let t = null;
+    $('#searchInput').addEventListener('input', (e) => {
+      clearTimeout(t);
+      t = setTimeout(() => { state.q = e.target.value.trim(); renderAll(); }, 220);
+    });
+    $('#searchReset').addEventListener('click', () => {
+      $('#searchInput').value = '';
+      state.q = '';
+      renderAll();
+    });
+    $('#sortBtn').addEventListener('click', () => {
+      state.sort = state.sort === 'recent' ? 'views' : 'recent';
+      $('#sortBtn').textContent = state.sort === 'recent' ? '최신순 ▾' : '조회순 ▾';
+      renderList();
+      renderSide();
+    });
+    $('#tabs').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-cat]');
+      if (!btn) return;
+      state.category = btn.dataset.cat;
+      renderAll();
+    });
+    $$('.nav button').forEach((b) => {
+      b.addEventListener('click', () => {
+        const key = b.dataset.nav;
+        $$('.nav button').forEach((x) => x.classList.toggle('on', x === b));
+        if (key === 'about') {
+          $('#profiles').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        state.category = key;
+        renderAll();
+        $('#board').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+    $('#openChatAll').addEventListener('click', openConsultList);
+    document.addEventListener('click', (e) => {
+      // 로그인 / 글쓰기 / 설정 / 로그아웃 (헤더는 매번 다시 그려지므로 위임)
+      if (e.target.closest('#loginBtn')) openLogin();
+      else if (e.target.closest('#writeBtn')) openWrite();
+      else if (e.target.closest('#settingsBtn')) openSettings();
+      else if (e.target.closest('#logoutBtn')) doLogout();
+    });
+    // 설계사 카드 클릭 → 프로필
+    $('#staffCards').addEventListener('click', (e) => {
+      if (e.target.closest('a,button')) return;
+      const card = e.target.closest('[data-card-id]');
+      if (card) openProfile(card.dataset.cardId);
+    });
+    $('#staffCards').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('[data-card-id]');
+      if (card) { e.preventDefault(); openProfile(card.dataset.cardId); }
+    });
+    // 게시글 목록 / 작성자 배지
+    $('#postList').addEventListener('click', (e) => {
+      const who = e.target.closest('[data-who]');
+      if (who) { e.stopPropagation(); openProfile(who.dataset.who); return; }
+      const row = e.target.closest('[data-post]');
+      if (row) openDetail(row.dataset.post);
+    });
+    $('#postList').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const row = e.target.closest('[data-post]');
+      if (row) { e.preventDefault(); openDetail(row.dataset.post); }
+    });
+    $('#rankList').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-rank-post]');
+      if (btn) openDetail(btn.dataset.rankPost);
+    });
+    $$('[data-foot]').forEach((b) => b.addEventListener('click', () => openInfo(b.dataset.foot)));
+  }
+
+  /* =================================================================
+     탭 / 목록 / 사이드
+     ================================================================= */
+  function counts() {
+    const base = state.posts.filter((p) => p.is_private ? DB.isStaff() : true);
+    const c = { all: base.length };
+    CATS.forEach((cat) => { c[cat.key] = base.filter((p) => p.category === cat.key).length; });
+    c.private = base.filter((p) => p.is_private).length;
+    return c;
+  }
+
+  function renderTabs() {
+    const c = counts();
+    let html = `<button type="button" class="tab ${state.category === 'all' ? 'on' : ''}" role="tab" aria-selected="${state.category === 'all'}" data-cat="all">전체 <em>${c.all}</em></button>`;
+    CATS.forEach((cat) => {
+      const on = state.category === cat.key;
+      html += `<button type="button" class="tab ${on ? 'on' : ''}" role="tab" aria-selected="${on}" data-cat="${esc(cat.key)}">${esc(cat.key)} <em>${c[cat.key]}</em></button>`;
+    });
+    if (DB.isStaff()) {
+      const on = state.category === 'private';
+      html += `<button type="button" class="tab locked ${on ? 'on' : ''}" role="tab" aria-selected="${on}" data-cat="private">🔒 직원 전용(대외비) <em>${c.private}</em></button>`;
+    }
+    const box = $('#tabs');
+    box.innerHTML = html;
+    // 접근성: 선택된 탭으로 스크롤 (모바일 가로 스크롤)
+    const on = box.querySelector('.tab.on');
+    if (on && box.scrollWidth > box.clientWidth) {
+      box.scrollLeft = Math.max(0, on.offsetLeft - 12);
+    }
+  }
+
+  function filtered() {
+    let rows = state.posts.filter((p) => (!p.is_private || DB.isStaff()));
+    if (state.category === 'private') rows = rows.filter((p) => p.is_private);
+    else if (state.category !== 'all') rows = rows.filter((p) => p.category === state.category);
+    if (state.q) {
+      const q = state.q.toLowerCase();
+      rows = rows.filter((p) =>
+        (p.title || '').toLowerCase().includes(q) ||
+        (p.summary || '').toLowerCase().includes(q) ||
+        (p.body || '').toLowerCase().includes(q));
+    }
+    rows.sort((a, b) => state.sort === 'views'
+      ? (b.views || 0) - (a.views || 0)
+      : new Date(b.created_at) - new Date(a.created_at));
+    return rows;
+  }
+
+  function renderAll() {
+    // 권한이 바뀌면(로그아웃 등) 접근할 수 없는 카테고리는 전체로 되돌립니다.
+    if (state.category === 'private' && !DB.isStaff()) state.category = 'all';
+    renderTabs();
+    renderList();
+    renderRank();
+    renderFilter();
+    $('#searchReset').classList.toggle('on', !!state.q);
+    // 상단 메뉴 활성 표시 동기화
+    $$('.nav button').forEach((b) => {
+      const k = b.dataset.nav;
+      const active = (k === state.category) || (k === 'all' && state.category === 'all');
+      b.classList.toggle('on', active);
+    });
+  }
+
+  function renderFilter() {
+    const bar = $('#filterBar');
+    const bits = [];
+    if (state.q) bits.push(`<span class="chip">‘${esc(state.q)}’ 검색 <button type="button" data-clear="q" aria-label="검색어 지우기">×</button></span>`);
+    if (state.category !== 'all') {
+      const label = state.category === 'private' ? '🔒 직원 전용(대외비)' : state.category;
+      bits.push(`<span class="chip">${esc(label)} <button type="button" data-clear="cat" aria-label="카테고리 해제">×</button></span>`);
+    }
+    bar.innerHTML = bits.join('') + (bits.length ? `<span>${filtered().length}건</span>` : '');
+    bar.classList.toggle('on', bits.length > 0);
+    $$('[data-clear]', bar).forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.clear === 'q') { state.q = ''; $('#searchInput').value = ''; }
+      else state.category = 'all';
+      renderAll();
+    }));
+  }
+
+  function renderList() {
+    const rows = filtered();
+    const box = $('#postList');
+    if (!rows.length) {
+      box.innerHTML = `<div class="empty">${I.empty}<b>${state.q ? '검색 결과가 없습니다' : '아직 게시글이 없습니다'}</b>${
+        state.q ? '다른 검색어로 찾아보시거나 카테고리를 바꿔 보세요.' : (DB.isStaff() ? '글쓰기 버튼으로 첫 글을 남겨 보세요.' : '지점 설계사가 정보를 정리해 올리면 이곳에 보입니다.')
+      }</div>`;
+      return;
+    }
+    box.innerHTML = rows.map((p) => {
+      const a = authorOf(p.author_id) || { name: '지점', title: '', role: 'agent' };
+      return `
+      <article class="row" data-post="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.title)}">
+        <div class="row-main">
+          <div class="row-top">
+            <span class="tag ${catCls(p.category)}">${esc(p.category)}</span>
+            ${p.is_private ? `<span class="lock">${I.lock}직원 전용</span>` : ''}
+            <span class="ttl">${esc(p.title)}</span>
+            <button type="button" class="who" data-who="${esc(p.author_id)}" title="${esc(a.name)} 상담 연결">
+              <i>${esc(initial(a.name))}</i>${esc(a.name)} ${esc((a.title || '').split('·')[0].trim())} <u>↗</u>
+            </button>
+          </div>
+          <div class="sum">${esc(p.summary || String(p.body || '').split('\n')[0])}</div>
+        </div>
+        <div class="row-meta"><b>조회 ${num(p.views)}</b><br>${fmtDate(p.created_at)}</div>
+      </article>`;
+    }).join('');
+  }
+
+  function renderRank() {
+    const rows = state.posts.filter((p) => (!p.is_private || DB.isStaff()))
+      .slice().sort((a, b) => (b.views || 0) - (a.views || 0)).slice(0, 5);
+    const box = $('#rankList');
+    if (!rows.length) { box.innerHTML = '<div class="info"><span>아직 집계된 글이 없습니다</span></div>'; return; }
+    box.innerHTML = rows.map((p, i) => `
+      <button type="button" class="rank" data-rank-post="${esc(p.id)}">
+        <b>${i + 1}</b>
+        <i><p>${esc(p.title)}</p><s>${num(p.views)} · ${esc(p.category)}</s></i>
+      </button>`).join('');
+  }
+
+  function renderSide() { renderRank(); }
+
+  function renderStaff() {
+    const box = $('#staffCards');
+    if (!state.banner.length) {
+      box.innerHTML = '<div class="empty">설계사 정보를 불러오지 못했습니다.</div>';
+      return;
+    }
+    box.innerHTML = state.banner.map((s) => {
+      const lead = s.role === 'branch_manager';
+      return `
+      <article class="card ${lead ? 'lead' : ''} card-open" data-card-id="${esc(s.id)}" tabindex="0" role="button" aria-label="${esc(s.name)} 상담 연결">
+        ${lead ? `<span class="badge">${I.crown}지사장</span>` : ''}
+        <div class="top">
+          <div class="ava">${esc(initial(s.name))}</div>
+          <div><div class="nm">${esc(s.name)}</div><div class="rl">${esc(s.title || DB.roleLabel(s.role))}</div></div>
+        </div>
+        <div class="sp">${esc(s.specialty || '')}</div>
+        <div class="btns">${contactBtns(s)}</div>
+      </article>`;
+    }).join('');
+  }
+
+  /* =================================================================
+     설계사 프로필 / 상담 모달
+     ================================================================= */
+  function consultCard(staff) {
+    if (!staff) return '';
+    if (isContactless(staff)) {
+      return `
+      <div class="consult">
+        <div class="ct">이 글 작성자</div>
+        <div class="cm">
+          <div class="ava">${esc(initial(staff.name))}</div>
+          <div class="ci"><b>${esc(staff.name)}</b><span>${esc(staff.title || DB.roleLabel(staff.role))}</span></div>
+        </div>
+        <div class="cbtns" style="grid-template-columns:1fr">
+          <button class="cb" type="button" data-consult-list>상담 설계사 5인 보기</button>
+        </div>
+      </div>`;
+    }
+    return `
+      <div class="consult">
+        <div class="ct">이 글 쓴 설계사에게 바로 상담</div>
+        <div class="cm">
+          <div class="ava">${esc(initial(staff.name))}</div>
+          <div class="ci">
+            <b>${esc(staff.name)}</b>
+            <span>${esc(staff.title || DB.roleLabel(staff.role))} · ${esc(staff.specialty || '')}</span>
+          </div>
+        </div>
+        <div class="cbtns">${contactBtns(staff)}</div>
+      </div>`;
+  }
+
+  function openProfile(id, push) {
+    const staff = authorOf(id);
+    if (!staff) return;
+    const isLead = staff.role === 'branch_manager';
+    const isAdmin = staff.role === 'admin';
+    openModal({
+      size: 'narrow',
+      title: isAdmin ? '사이트 관리자' : '상담 설계사',
+      sub: isAdmin ? '관리자는 상담 배너에 표시되지 않습니다.' : '아래 버튼으로 바로 연결됩니다.',
+      html: `
+        <div class="pf-top">
+          <div class="ava">${esc(initial(staff.name))}</div>
+          <div class="pi">
+            <h4>${esc(staff.name)} ${isLead ? '<span class="badge" style="position:static">' + I.crown + '지사장</span>' : ''}</h4>
+            <div class="pl">${esc(staff.title || DB.roleLabel(staff.role))}</div>
+          </div>
+        </div>
+        <div class="pf-sp">${esc(staff.specialty || '전문 분야가 등록되지 않았습니다.')}</div>
+        ${isContactless(staff)
+          ? `<p class="pf-note" style="margin-top:14px">사이트 관리자는 상담 배너에 표시되지 않습니다. 상담은 지점 설계사에게 연결해 주세요.</p>
+             <div class="pf-acts" style="grid-template-columns:1fr">
+               <button class="btn btn-navy" type="button" data-consult-list>상담 설계사 5인 보기</button>
+             </div>`
+          : `<div class="pf-info"><span>전화</span><b>${esc(staff.phone || '-')}</b></div>
+             <div class="pf-info"><span>오픈채팅</span><b>${isPlaceholderChat(staff.open_chat_url) ? '미등록 (지사장 설정에서 등록)' : '등록됨'}</b></div>
+             <div class="pf-acts">${contactBtns(staff, 'btn btn-line')}</div>`}
+        <p class="pf-note">상담은 보험설계사와의 개별 상담으로 진행되며, 특정 상품의 모집·권유가 아닙니다. 계약 체결 여부는 고객 본인의 판단에 따릅니다.</p>`,
+      mount: (body) => {
+        const acts = body.querySelector('.pf-acts');
+        if (acts) {
+          const first = acts.querySelector('[data-contact="chat"]');
+          if (first) { first.classList.remove('btn-line'); first.classList.add('btn-navy'); }
+        }
+        const go = body.querySelector('[data-consult-list]');
+        if (go) go.addEventListener('click', () => openConsultList());
+      }
+    }, push);
+  }
+
+  function contactMini(staff) {
+    if (!staff) return '';
+    const tel = String(staff.phone || '').replace(/[^\d+]/g, '');
+    const chat = safeUrl(staff.open_chat_url) || '#';
+    return `<div class="mini-acts">
+      <a class="mini fill" href="${esc(chat)}" target="_blank" rel="noopener noreferrer" data-contact="chat" data-id="${esc(staff.id)}" aria-label="${esc(staff.name)} 오픈채팅">${I.chat}</a>
+      <a class="mini" href="tel:${esc(tel)}" data-contact="tel" data-id="${esc(staff.id)}" aria-label="${esc(staff.name)} 전화">${I.phone}</a>
+      <a class="mini" href="sms:${esc(tel)}" data-contact="sms" data-id="${esc(staff.id)}" aria-label="${esc(staff.name)} 문자">${I.sms}</a>
+    </div>`;
+  }
+
+  function openConsultList() {
+    const staff = state.banner;
+    openModal({
+      title: '상담 설계사 연결',
+      sub: '원하는 설계사에게 오픈채팅·전화·문자로 바로 연결됩니다.',
+      html: `<div class="staff-pick">${staff.map((s) => `
+        <div class="staff-row" style="cursor:default">
+          <div class="ava">${esc(initial(s.name))}</div>
+          <div class="sr"><b>${esc(s.name)} ${s.role === 'branch_manager' ? '<span class="rolepill">지사장</span>' : ''}</b><span>${esc(s.title || '')} · ${esc(s.specialty || '')}</span></div>
+          ${contactMini(s)}
+        </div>`).join('')}</div>
+        <p class="pf-note">평일 상담 ${esc(state.settings.hours || '')} · ${esc(state.settings.saturday || '')}</p>`
+    });
+  }
+
+  /* =================================================================
+     글 상세
+     ================================================================= */
+  async function openDetail(id, push) {
+    let post = state.posts.find((p) => p.id === id) || await DB.getPost(id);
+    if (!post) { toast('글을 찾을 수 없습니다.'); return; }
+    if (post.is_private && !DB.isStaff()) {
+      toast('직원 전용(대외비) 글입니다. 직원 로그인 후 열람할 수 있습니다.');
+      return;
+    }
+    // 조회수 +1
+    const cur = await DB.incrementViews(id);
+    if (cur != null) {
+      post.views = cur;
+      const target = state.posts.find((p) => p.id === id);
+      if (target) target.views = cur;
+    }
+    const author = authorOf(post.author_id);
+    const embed = ytEmbed(post.youtube_url);
+    const drive = driveInfo(post.drive_url);
+    const canEdit = DB.canEdit(post);
+
+    const html = `
+      <div class="art-head">
+        <div class="art-tags">
+          <span class="tag ${catCls(post.category)}">${esc(post.category)}</span>
+          ${post.is_private ? `<span class="lock">${I.lock}직원 전용(대외비)</span>` : ''}
+        </div>
+        <h2 class="art-title">${esc(post.title)}</h2>
+        <div class="art-meta">
+          ${author ? `<button type="button" class="who" data-who="${esc(author.id)}"><i>${esc(initial(author.name))}</i>${esc(author.name)} ${esc((author.title || '').split('·')[0].trim())} <u>↗</u></button>` : '<span>지점</span>'}
+          <span>${fmtFull(post.created_at)}</span>
+          <span class="dot"></span>
+          <i>조회 ${num(post.views)}</i>
+          ${post.updated_at && post.updated_at !== post.created_at ? `<span class="dot"></span><i>수정 ${fmtFull(post.updated_at)}</i>` : ''}
+        </div>
+      </div>
+      ${post.is_private ? `<div class="art-pvt">${I.lock}<span><b>직원 전용 대외비</b> — 로그인한 지점 직원만 열람할 수 있는 글입니다. 외부 공유·캡처 전달을 금합니다.</span></div>` : ''}
+      <div class="art-body">${nl2p(post.body)}</div>
+      ${embed ? `
+        <div class="embed">
+          <div class="ratio"><iframe src="${esc(embed)}" title="강의 영상" loading="lazy" allow="compute-pressure; accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+          <div class="cap">${I.film}강의 영상 · 유튜브에서 재생됩니다</div>
+        </div>` : ''}
+      ${drive ? `
+        <a class="drivecard" href="${esc(drive.url)}" target="_blank" rel="noopener noreferrer">
+          <div class="ic">${I.drive}</div>
+          <div class="dc"><b>강의 자료 · 구글 드라이브</b><span>${esc(drive.label)}</span></div>
+          <div class="go">열기 ↗</div>
+        </a>` : ''}
+      ${post.image_url ? `<div class="art-img"><img src="${esc(post.image_url)}" alt="${esc(post.title)} 이미지" loading="lazy"></div>` : ''}
+      ${consultCard(author)}`;
+
+    openModal({
+      size: 'wide',
+      title: post.is_private ? '직원 전용 글' : '게시글',
+      sub: '',
+      html,
+      foot: canEdit
+        ? `<div class="left">
+             <button class="btn btn-line" type="button" id="editPost">${I.pencil}수정</button>
+             <button class="btn btn-danger" type="button" id="delPost">${I.trash}삭제</button>
+           </div>
+           <button class="btn btn-line" type="button" data-close="1">닫기</button>`
+        : `<button class="btn btn-navy" type="button" data-close="1">닫기</button>`,
+      mount: (body, foot) => {
+        body.addEventListener('click', (e) => {
+          const who = e.target.closest('[data-who]');
+          if (who) { e.preventDefault(); openProfile(who.dataset.who, true); return; }
+          if (e.target.closest('[data-consult-list]')) openConsultList();
+        });
+        foot.querySelector('#editPost')?.addEventListener('click', () => openWrite(post));
+        foot.querySelector('#delPost')?.addEventListener('click', () => confirmDelete(post));
+      }
+    }, push);
+  }
+
+  function confirmDelete(post) {
+    openModal({
+      size: 'narrow',
+      title: '글을 삭제할까요?',
+      html: `<p style="font-size:12.5px;line-height:1.8;color:var(--body)">‘${esc(post.title)}’ 글을 삭제합니다. 삭제한 글은 되돌릴 수 없습니다.</p>`,
+      foot: `<button class="btn btn-line" type="button" data-close="1">취소</button>
+             <button class="btn btn-primary" type="button" id="delOk" style="background:#9E3B31;color:#fff">삭제</button>`,
+      mount: (body, foot) => {
+        foot.querySelector('#delOk').addEventListener('click', async () => {
+          try {
+            await DB.deletePost(post.id);
+            closeAllModals();
+            await reloadData();
+            renderStaff();
+            toast('글을 삭제했습니다.', 'ok');
+          } catch (err) {
+            console.error(err);
+            toast('삭제하지 못했습니다. ' + (err.message || ''), 'err');
+          }
+        });
+      }
+    }, true);
+  }
+
+  /* =================================================================
+     글쓰기 / 수정
+     ================================================================= */
+  function ytEmbed(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return `https://www.youtube-nocookie.com/embed/${raw}`;
+    try {
+      const u = new URL(raw);
+      let id = '';
+      const host = u.hostname.replace(/^www\./, '');
+      if (host === 'youtu.be') id = u.pathname.slice(1);
+      else if (host.endsWith('youtube.com') || host.endsWith('youtube-nocookie.com')) {
+        if (u.pathname === '/watch') id = u.searchParams.get('v') || '';
+        else if (/^\/(shorts|embed|live|v)\//.test(u.pathname)) id = u.pathname.split('/')[2] || '';
+      }
+      id = (id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 11);
+      return id.length >= 6 ? `https://www.youtube-nocookie.com/embed/${id}` : '';
+    } catch (e) { return ''; }
+  }
+
+  function driveInfo(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return null;
+    try {
+      const u = new URL(raw);
+      if (!/drive\.google\.com$|docs\.google\.com$/i.test(u.hostname.replace(/^www\./, ''))) {
+        return { url: raw, label: raw };
+      }
+      let id = '';
+      const m = u.pathname.match(/\/file\/d\/([A-Za-z0-9_-]+)/) || u.pathname.match(/\/folders\/([A-Za-z0-9_-]+)/);
+      if (m) id = m[1];
+      if (!id) id = u.searchParams.get('id') || '';
+      const kind = u.pathname.includes('/folders/') ? '폴더' : '파일';
+      return { url: raw, label: id ? `드라이브 ${kind} · ${id.slice(0, 18)}${id.length > 18 ? '…' : ''}` : raw };
+    } catch (e) { return null; }
+  }
+
+  function openWrite(post) {
+    if (!DB.isStaff()) { openLogin(); return; }
+    const editing = !!post;
+    openModal({
+      size: 'wide',
+      title: editing ? '글 수정' : '글쓰기',
+      sub: editing ? '수정한 내용은 저장 즉시 반영됩니다.' : `작성자: ${state.session.name} ${DB.roleLabel(state.session.role)} · 저장하면 바로 게시됩니다.`,
+      html: `
+        <form id="postForm" novalidate>
+          <div class="field">
+            <label for="f-title">제목 <span class="req">*</span></label>
+            <input class="inp" id="f-title" maxlength="90" placeholder="예) 백내장 수술 실손 청구 시 챙길 서류" value="${esc(post ? post.title : '')}">
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="f-cat">카테고리 <span class="req">*</span></label>
+              <select class="sel" id="f-cat">
+                ${CATS.map((c) => `<option value="${esc(c.key)}" ${post && post.category === c.key ? 'selected' : ''}>${esc(c.key)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="field">
+              <label for="f-sum">한 줄 요약</label>
+              <input class="inp" id="f-sum" maxlength="140" placeholder="목록에 보일 한 줄 (비우면 본문 첫 줄)" value="${esc(post ? post.summary || '' : '')}">
+            </div>
+          </div>
+          <div class="field">
+            <label for="f-body">본문 <span class="req">*</span></label>
+            <textarea class="ta" id="f-body" rows="9" placeholder="사례·서류·주의할 점을 정리해 주세요. 줄바꿈은 그대로 표시됩니다.">${esc(post ? post.body : '')}</textarea>
+          </div>
+
+          <label class="check ${post && post.is_private ? 'on' : ''}" id="pvtWrap">
+            <input type="checkbox" id="f-pvt" ${post && post.is_private ? 'checked' : ''}>
+            <div>
+              <span class="ct">${I.lock}직원 전용 대외비 (로그인 직원만 열람)</span>
+              <span class="cd">체크하면 로그인한 지점 직원만 이 글을 볼 수 있습니다. 방문자·고객에게는 목록에도 보이지 않으며, 검색으로도 찾을 수 없습니다.</span>
+            </div>
+          </label>
+
+          <div class="group" style="margin-top:14px">
+            <div class="gtitle">${I.film}강의 · 자료 링크 (선택)</div>
+            <div class="field">
+              <label for="f-yt">유튜브 URL</label>
+              <div class="attach">
+                <input class="inp" id="f-yt" placeholder="https://www.youtube.com/watch?v=..." value="${esc(post ? post.youtube_url || '' : '')}">
+                <button class="btn btn-line" type="button" id="ytBtn">임베드 확인</button>
+              </div>
+              <div class="hint">주소를 붙여넣으면 아래에 재생 화면이 바로 표시됩니다. (watch · youtu.be · shorts 주소 모두 가능)</div>
+            </div>
+            <div class="preview" id="ytWrap" hidden>
+              <div class="ratio"><iframe id="ytFrame" title="유튜브 미리보기" allow="compute-pressure; accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+            </div>
+            <div class="field" style="margin-top:11px">
+              <label for="f-drive">구글 드라이브 자료</label>
+              <div class="attach">
+                <input class="inp" id="f-drive" placeholder="https://drive.google.com/file/d/.../view" value="${esc(post ? post.drive_url || '' : '')}">
+                <button class="btn btn-line" type="button" id="driveBtn">드라이브 링크 첨부</button>
+              </div>
+              <div class="filechip" id="driveChip" hidden>
+                <span class="fc"><b>구글 드라이브 자료가 첨부되었습니다</b><span id="driveLabel"></span></span>
+                <button class="x" type="button" id="driveClear" aria-label="첨부 해제">×</button>
+              </div>
+            </div>
+            <div class="field" style="margin-top:11px">
+              <label for="f-img">이미지 (URL 또는 파일)</label>
+              <div class="attach">
+                <input class="inp" id="f-img" placeholder="이미지 주소(URL)" value="${esc(post && /^https?:/i.test(post.image_url || '') ? post.image_url : '')}">
+                <button class="btn btn-line" type="button" id="imgBtn">파일 선택</button>
+                <input type="file" id="f-file" accept="image/*" hidden>
+              </div>
+              <div class="filechip" id="imgChip" hidden>
+                <img id="imgThumb" alt="첨부 이미지 미리보기">
+                <span class="fc"><b id="imgName">첨부 이미지</b><span id="imgSize"></span></span>
+                <button class="x" type="button" id="imgClear" aria-label="이미지 해제">×</button>
+              </div>
+            </div>
+          </div>
+          <div class="err" id="formErr"></div>
+        </form>`,
+      foot: `<button class="btn btn-line" type="button" data-close="1">취소</button>
+             <button class="btn btn-primary" type="button" id="savePost">${editing ? '수정 저장' : '등록하기'}</button>`,
+      autofocus: false,
+      mount: (body, foot) => {
+        const $f = (id) => body.querySelector(id);
+        const yt = $f('#f-yt'), ytWrap = $f('#ytWrap'), ytFrame = $f('#ytFrame');
+        let attachedImage = post && post.image_url && !/^https?:/i.test(post.image_url) ? post.image_url : '';
+        const drive = $f('#f-drive'), driveChip = $f('#driveChip'), driveLabel = $f('#driveLabel');
+        const img = $f('#f-img'), imgChip = $f('#imgChip'), imgThumb = $f('#imgThumb'), imgName = $f('#imgName'), imgSize = $f('#imgSize');
+        const pvt = $f('#f-pvt'), pvtWrap = $f('#pvtWrap');
+
+        const applyYt = () => {
+          const url = ytEmbed(yt.value);
+          if (url) {
+            ytFrame.src = url;
+            ytWrap.hidden = false;
+          } else {
+            ytFrame.removeAttribute('src');
+            ytWrap.hidden = true;
+          }
+        };
+        let ytT = null;
+        yt.addEventListener('input', () => { clearTimeout(ytT); ytT = setTimeout(applyYt, 350); });
+        $f('#ytBtn').addEventListener('click', () => {
+          applyYt();
+          if (!ytEmbed(yt.value)) toast('유튜브 주소를 확인해 주세요. (watch · youtu.be · shorts)', 'err');
+        });
+        applyYt();
+
+        const applyDrive = () => {
+          const d = driveInfo(drive.value);
+          if (d) {
+            driveChip.hidden = false;
+            driveLabel.textContent = d.label;
+          } else {
+            driveChip.hidden = true;
+          }
+        };
+        drive.addEventListener('input', applyDrive);
+        $f('#driveBtn').addEventListener('click', () => {
+          applyDrive();
+          if (!driveInfo(drive.value)) {
+            drive.focus();
+            toast('공유 링크를 붙여넣은 뒤 다시 눌러 주세요. (예: drive.google.com/file/d/...)');
+          } else {
+            toast('드라이브 자료를 첨부했습니다.', 'ok');
+          }
+        });
+        $f('#driveClear').addEventListener('click', () => { drive.value = ''; applyDrive(); });
+        applyDrive();
+
+        const showImage = (src, name, size) => {
+          if (!src) { imgChip.hidden = true; return; }
+          imgThumb.src = src;
+          imgName.textContent = name || '첨부 이미지';
+          imgSize.textContent = size || '';
+          imgChip.hidden = false;
+        };
+        if (attachedImage) showImage(attachedImage, '첨부한 이미지', '');
+        else if (img.value) showImage(img.value, '이미지 URL', '');
+        img.addEventListener('input', () => { attachedImage = ''; showImage(img.value, '이미지 URL', ''); });
+        $f('#imgClear').addEventListener('click', () => { attachedImage = ''; img.value = ''; showImage(''); });
+        $f('#imgBtn').addEventListener('click', () => $f('#f-file').click());
+        $f('#f-file').addEventListener('change', async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          if (!/^image\//.test(file.type)) { toast('이미지 파일만 첨부할 수 있습니다.', 'err'); return; }
+          if (file.size > 12 * 1024 * 1024) { toast('12MB 이하 이미지를 사용해 주세요.', 'err'); return; }
+          try {
+            const dataUrl = await shrinkImage(file);
+            attachedImage = dataUrl;
+            img.value = '';
+            showImage(dataUrl, file.name, `원본 ${(file.size / 1024 / 1024).toFixed(1)}MB → 자동 압축`);
+            toast('이미지를 첨부했습니다.', 'ok');
+          } catch (err) {
+            console.error(err);
+            toast('이미지를 읽지 못했습니다.', 'err');
+          }
+        });
+
+        pvt.addEventListener('change', () => pvtWrap.classList.toggle('on', pvt.checked));
+        pvtWrap.addEventListener('click', (e) => {
+          if (e.target === pvt || e.target.closest('.cd,.ct')) return;
+        });
+
+        foot.querySelector('#savePost').addEventListener('click', async () => {
+          const err = $f('#formErr');
+          const title = $f('#f-title').value.trim();
+          const category = $f('#f-cat').value;
+          let bodyText = $f('#f-body').value.trim();
+          let summary = $f('#f-sum').value.trim();
+          err.classList.remove('on');
+          if (!title) { err.textContent = '제목을 입력해 주세요.'; err.classList.add('on'); $f('#f-title').focus(); return; }
+          if (!bodyText) { err.textContent = '본문을 입력해 주세요.'; err.classList.add('on'); $f('#f-body').focus(); return; }
+          if (!summary) summary = bodyText.split('\n').filter(Boolean)[0].slice(0, 140);
+
+          const imageUrl = attachedImage || (img.value.trim() && /^https?:/i.test(img.value.trim()) ? img.value.trim() : '');
+          if (img.value.trim() && !attachedImage && !/^https?:/i.test(img.value.trim())) {
+            err.textContent = '이미지 주소는 http:// 또는 https:// 로 시작해야 합니다.'; err.classList.add('on'); return;
+          }
+          const payload = {
+            title, category, summary, body: bodyText,
+            is_private: pvt.checked,
+            youtube_url: ytEmbed(yt.value) ? yt.value.trim() : '',
+            drive_url: driveInfo(drive.value) ? drive.value.trim() : '',
+            image_url: imageUrl
+          };
+          const btn = foot.querySelector('#savePost');
+          btn.disabled = true;
+          btn.textContent = '저장 중…';
+          try {
+            if (editing) {
+              await DB.updatePost(post.id, payload);
+              closeAllModals();
+              await reloadData();
+              renderStaff();
+              toast('글을 수정했습니다.', 'ok');
+              openDetail(post.id);
+            } else {
+              const created = await DB.createPost(payload);
+              closeAllModals();
+              await reloadData();
+              renderStaff();
+              toast(payload.is_private ? '🔒 직원 전용 글로 등록했습니다.' : '글을 등록했습니다.', 'ok');
+              if (created && created.id) openDetail(created.id);
+            }
+          } catch (e2) {
+            console.error(e2);
+            err.textContent = '저장하지 못했습니다. ' + (e2.message || '잠시 후 다시 시도해 주세요.');
+            err.classList.add('on');
+            btn.disabled = false;
+            btn.textContent = editing ? '수정 저장' : '등록하기';
+          }
+        });
+      }
+    }, !!post);
+  }
+
+  function shrinkImage(file) {
+    return new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onerror = () => reject(new Error('read error'));
+      fr.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('decode error'));
+        img.onload = () => {
+          const maxW = 1100;
+          const scale = Math.min(1, maxW / img.width);
+          const w = Math.round(img.width * scale);
+          const h = Math.round(img.height * scale);
+          const cv = document.createElement('canvas');
+          cv.width = w; cv.height = h;
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const out = cv.toDataURL('image/jpeg', 0.82);
+          if (out.length > 1_400_000) reject(new Error('too large'));
+          else resolve(out);
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  /* =================================================================
+     로그인
+     ================================================================= */
+  function openLogin() {
+    if (DB.mode === 'demo') {
+      const pickable = state.all.slice().sort((a, b) => (a.sort_order ?? 99) - (b.sort_order ?? 99));
+      const admin = pickable.find((s) => s.role === 'admin');
+      const mgr = pickable.find((s) => s.role === 'branch_manager');
+      const agent = pickable.find((s) => s.role === 'agent');
+      openModal({
+        size: 'narrow',
+        title: '직원 로그인',
+        sub: '데모 모드 — 비밀번호 없이 역할을 바꿔가며 테스트할 수 있습니다.',
+        html: `
+          <div class="login-note"><b>지금은 데모 모드입니다.</b> 아래 역할을 눌러 로그인하면 글쓰기·대외비 잠금·지점 설정 수정까지 실제로 동작합니다. Supabase 키를 넣으면 실제 계정(이메일·비밀번호) 로그인으로 바뀝니다.</div>
+          <div class="gtitle">역할 전환 테스트</div>
+          <div class="role-switch">
+            <button type="button" class="role-btn" data-demo="${esc(admin ? admin.id : '')}"><b>관리자</b><span>총괄 · 전체 권한</span></button>
+            <button type="button" class="role-btn" data-demo="${esc(mgr ? mgr.id : '')}"><b>지사장</b><span>지점 운영 · 배너 노출</span></button>
+            <button type="button" class="role-btn" data-demo="${esc(agent ? agent.id : '')}"><b>설계사</b><span>본인 글 · 대외비 열람</span></button>
+          </div>
+          <div class="gtitle" style="margin-top:16px">계정 ${pickable.length}개</div>
+          <div class="staff-pick">
+            ${pickable.map((s) => `
+              <button type="button" class="staff-row" data-demo="${esc(s.id)}">
+                <span class="ava">${esc(initial(s.name))}</span>
+                <span class="sr"><b>${esc(s.name)} <span class="rolepill">${esc(DB.roleLabel(s.role))}</span></b><span>${esc(s.title || '')}${s.role === 'admin' ? ' · 배너 미노출' : ''}</span></span>
+                <span class="go">로그인 →</span>
+              </button>`).join('')}
+          </div>`,
+        mount: (body) => {
+          body.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-demo]');
+            if (!b || !b.dataset.demo) return;
+            try {
+              DB.signInDemo(b.dataset.demo);
+              state.session = DB.getSession();
+              closeAllModals();
+              renderAuth();
+              reloadData().then(() => { renderTabs(); renderSide(); renderStaff(); });
+              toast(`${b.querySelector('b') ? b.querySelector('b').textContent : state.session.name} 계정으로 로그인했습니다.`, 'ok');
+            } catch (err) {
+              toast(err.message || '로그인하지 못했습니다.', 'err');
+            }
+          });
+        }
+      });
+      return;
+    }
+
+    openModal({
+      size: 'narrow',
+      title: '직원 로그인',
+      sub: '지점 직원 계정으로만 로그인할 수 있습니다.',
+      html: `
+        <div class="login-note"><b>직원 전용</b>입니다. 계정은 지사장(또는 관리자)이 Supabase에서 발급합니다. 로그인하면 글쓰기와 🔒 대외비 열람이 열립니다.</div>
+        <form id="loginForm">
+          <div class="field"><label for="l-email">이메일</label><input class="inp" id="l-email" type="email" autocomplete="username" placeholder="name@prime227.co.kr"></div>
+          <div class="field"><label for="l-pw">비밀번호</label><input class="inp" id="l-pw" type="password" autocomplete="current-password" placeholder="••••••••"></div>
+          <div class="err" id="loginErr"></div>
+        </form>`,
+      foot: `<button class="btn btn-line" type="button" data-close="1">취소</button>
+             <button class="btn btn-primary" type="button" id="loginGo">로그인</button>`,
+      mount: (body, foot) => {
+        const go = async () => {
+          const email = body.querySelector('#l-email').value.trim();
+          const pw = body.querySelector('#l-pw').value;
+          const err = body.querySelector('#loginErr');
+          err.classList.remove('on');
+          if (!email || !pw) { err.textContent = '이메일과 비밀번호를 입력해 주세요.'; err.classList.add('on'); return; }
+          const btn = foot.querySelector('#loginGo');
+          btn.disabled = true; btn.textContent = '확인 중…';
+          try {
+            const sess = await DB.signIn(email, pw);
+            if (!sess || sess.staff === false) {
+              await DB.signOut();
+              throw new Error('지점 직원으로 등록되지 않은 계정입니다. 지사장에게 계정 등록을 요청해 주세요.');
+            }
+            state.session = DB.getSession();
+            closeAllModals();
+            renderAuth();
+            await reloadData();
+            renderStaff();
+            toast(`${state.session.name} ${DB.roleLabel(state.session.role)}로 로그인했습니다.`, 'ok');
+          } catch (e2) {
+            err.textContent = e2.message === 'Invalid login credentials' ? '이메일 또는 비밀번호가 맞지 않습니다.' : (e2.message || '로그인하지 못했습니다.');
+            err.classList.add('on');
+            btn.disabled = false; btn.textContent = '로그인';
+          }
+        };
+        foot.querySelector('#loginGo').addEventListener('click', go);
+        body.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+      }
+    });
+  }
+
+  async function doLogout() {
+    modalViews.length = 0; paintModal();
+    await DB.signOut();
+    state.session = null;
+    renderAuth();
+    await reloadData();
+    renderStaff();
+    toast('로그아웃했습니다. 방문자 화면으로 돌아갑니다.');
+  }
+
+  /* =================================================================
+     지점·설계사 설정 (지사장 / 관리자)
+     ================================================================= */
+  async function openSettings() {
+    if (!DB.isManager()) { toast('지사장 또는 관리자만 설정을 바꿀 수 있습니다.', 'err'); return; }
+    const staffAll = await DB.getStaffAdmin();
+    const s = state.settings;
+    const f = (id, label, val, ph, type) => `
+      <div class="field">
+        <label for="${id}">${label}</label>
+        <input class="inp" id="${id}" type="${type || 'text'}" value="${esc(val || '')}" placeholder="${esc(ph || '')}">
+      </div>`;
+
+    openModal({
+      size: 'xwide',
+      title: '지점 · 설계사 설정',
+      sub: '여기서 바꾼 내용이 고객 화면에 바로 반영됩니다. (이름·전화번호·오픈채팅 주소 포함)',
+      html: `
+        <div class="group">
+          <div class="gtitle">지점 기본 정보</div>
+          <div class="set-grid">
+            ${f('s-org', '본부명', s.org_name, '프라임에셋 227본부')}
+            ${f('s-branch', '지사명', s.branch_name, 'OO지사')}
+            ${f('s-tag', '한 줄 소개', s.tagline, '보험 정보 커뮤니티')}
+            ${f('s-addr', '지점 위치(주소)', s.address, '서울시 …')}
+            ${f('s-hours', '평일 상담 시간', s.hours, '평일 09:30 – 18:00')}
+            ${f('s-sat', '토요일 안내', s.saturday, '예약 상담만 운영')}
+            ${f('s-consults', '올해 상담 연결(건)', s.consults_count, '1,240')}
+            ${f('s-reply', '평균 회신 시간(분)', s.reply_minutes, '12')}
+          </div>
+          <div class="field" style="margin-top:10px">
+            <label for="s-noteT">상담시간 안내 — 제목</label>
+            <input class="inp" id="s-noteT" value="${esc(s.note_title || '')}" placeholder="12월 지점 상담 시간">
+          </div>
+          <div class="field">
+            <label for="s-noteB">상담시간 안내 — 내용</label>
+            <textarea class="ta" id="s-noteB" rows="2" style="min-height:62px">${esc(s.note_body || '')}</textarea>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="gtitle">계정 ${staffAll.length}개 · 이름 / 직책 / 전문분야 / 연결처</div>
+          ${staffAll.map((st) => `
+            <div class="staff-edit" data-staff="${esc(st.id)}">
+              <div class="se-head">
+                <span class="ava">${esc(initial(st.name))}</span>
+                <div><b>${esc(st.name)}</b> <span>${esc(DB.roleLabel(st.role))}${st.role === 'admin' ? ' · 최고 관리자' : ''}</span></div>
+                <div style="margin-left:auto">
+                  <label class="se-show">
+                    <input type="checkbox" data-show ${st.role === 'admin' ? 'disabled' : (st.show_in_banner !== false ? 'checked' : '')}>
+                    배너 노출
+                  </label>
+                </div>
+              </div>
+              <div class="g2">
+                <div class="field"><label>이름</label><input class="inp" data-field="name" value="${esc(st.name)}" maxlength="20"></div>
+                <div class="field"><label>직책</label><input class="inp" data-field="title" value="${esc(st.title || '')}" maxlength="30"></div>
+                <div class="field"><label>한 줄 전문분야</label><input class="inp" data-field="specialty" value="${esc(st.specialty || '')}" maxlength="60"></div>
+                <div class="field"><label>전화번호</label><input class="inp" data-field="phone" value="${esc(st.phone || '')}" placeholder="010-0000-0000" inputmode="tel"></div>
+                <div class="field" style="grid-column:1/-1"><label>오픈채팅 주소</label><input class="inp" data-field="open_chat_url" value="${esc(st.open_chat_url || '')}" placeholder="https://open.kakao.com/o/..."></div>
+              </div>
+              ${st.role === 'admin' ? '<div class="hint">관리자는 고객 화면의 상담 배너에 노출되지 않습니다(모든 권한은 그대로 유지).</div>' : ''}
+            </div>`).join('')}
+        </div>
+        <div class="err" id="setErr"></div>`,
+      foot: `${DB.mode === 'demo' ? '<div class="left"><button class="btn btn-line" type="button" id="resetDemo">데모 데이터 초기화</button></div>' : ''}
+             <button class="btn btn-line" type="button" data-close="1">취소</button>
+             <button class="btn btn-primary" type="button" id="saveSettings">저장</button>`,
+      autofocus: false,
+      mount: (body, foot) => {
+        const val = (id) => body.querySelector('#' + id).value.trim();
+        foot.querySelector('#saveSettings').addEventListener('click', async () => {
+          const err = body.querySelector('#setErr');
+          err.classList.remove('on');
+          const staff = Array.from(body.querySelectorAll('[data-staff]')).map((row) => {
+            const st = staffAll.find((x) => x.id === row.dataset.staff);
+            const get = (k) => row.querySelector(`[data-field="${k}"]`).value.trim();
+            return {
+              id: row.dataset.staff, role: st.role, sort_order: st.sort_order,
+              name: get('name') || st.name, title: get('title'), specialty: get('specialty'),
+              phone: get('phone'), open_chat_url: get('open_chat_url'),
+              show_in_banner: st.role === 'admin' ? false : row.querySelector('[data-show]').checked
+            };
+          });
+          if (staff.some((x) => !x.name)) { err.textContent = '이름은 비워 둘 수 없습니다.'; err.classList.add('on'); return; }
+          const btn = foot.querySelector('#saveSettings');
+          btn.disabled = true; btn.textContent = '저장 중…';
+          try {
+            await DB.saveSettings({
+              org_name: val('s-org'), branch_name: val('s-branch'), tagline: val('s-tag'),
+              address: val('s-addr'), hours: val('s-hours'), saturday: val('s-sat'),
+              consults_count: val('s-consults'), reply_minutes: val('s-reply'),
+              note_title: val('s-noteT'), note_body: body.querySelector('#s-noteB').value.trim()
+            });
+            await DB.saveStaff(staff);
+            closeAllModals();
+            await reloadData();
+            renderStaff();
+            renderAuth();
+            toast('지점 설정을 저장했습니다. 고객 화면에 바로 반영됩니다.', 'ok');
+          } catch (e2) {
+            console.error(e2);
+            err.textContent = '저장하지 못했습니다. ' + (e2.message || '');
+            err.classList.add('on');
+            btn.disabled = false; btn.textContent = '저장';
+          }
+        });
+        const reset = foot.querySelector('#resetDemo');
+        if (reset) reset.addEventListener('click', async () => {
+          DB.resetDemo();
+          state.session = DB.getSession();
+          closeAllModals();
+          await reloadData();
+          renderStaff();
+          renderAuth();
+          toast('데모 데이터를 처음 상태로 되돌렸습니다.', 'ok');
+        });
+      }
+    });
+  }
+
+  /* =================================================================
+     안내 모달 (지점 소개 / 개인정보 / 준법)
+     ================================================================= */
+  function openInfo(kind) {
+    const s = state.settings;
+    if (kind === 'about') {
+      openModal({
+        title: '지점 소개',
+        size: 'narrow',
+        html: `
+          <p style="font-size:12.5px;line-height:1.9;color:var(--body)">
+            <b style="color:var(--navy)">${esc(s.org_name || '')} ${esc(s.branch_name || '')}</b>는 보험 보상·청구 정보를 지점 설계사가 직접 정리해 공유하는 공간입니다.
+            상담은 지점 설계사 5인(지사장 1 · 설계사 4)이 맡고 있습니다.
+          </p>
+          <div class="pf-info" style="margin-top:12px"><span>상담 시간</span><b>${esc(s.hours || '-')}</b></div>
+          <div class="pf-info"><span>토요일</span><b>${esc(s.saturday || '-')}</b></div>
+          <div class="pf-info"><span>위치</span><b>${esc(s.address || '-')}</b></div>
+          <p class="pf-note">${esc(s.note_body || '')}</p>`
+      });
+      return;
+    }
+    const text = kind === 'privacy'
+      ? ['개인정보처리방침', [
+        '1. 수집 항목 — 상담 연결 과정에서 고객이 자발적으로 제공한 이름·연락처·상담 내용. 사이트는 별도의 회원가입 없이 이용할 수 있으며, 방문자의 개인정보를 수집하지 않습니다.',
+        '2. 이용 목적 — 보험 보상·청구 상담 및 안내. 그 밖의 목적으로 사용하지 않습니다.',
+        '3. 보유 기간 — 상담 종료 후 관련 법령이 정한 기간. 이후 지체 없이 파기합니다.',
+        '4. 직원 전용(대외비) 게시글은 지점 직원만 열람할 수 있으며, 외부에 공유되지 않습니다.',
+        '5. 문의 — 지점 대표 번호 또는 오픈채팅으로 연락해 주시면 확인해 드립니다.'
+      ]]
+      : ['준법 안내', [
+        '본 사이트는 보험 관련 정보 제공을 목적으로 운영되며, 특정 상품의 모집·권유·광고가 아닙니다.',
+        '게시된 보상 사례와 청구 서류는 개별 계약 약관과 사고 내용에 따라 결과가 달라질 수 있습니다. 게시된 내용은 일반적인 정보이며, 개별 계약의 지급 여부를 보장하지 않습니다.',
+        '상담 연결은 보험설계사와의 개별 상담으로 이루어지며, 계약 체결 여부는 고객 본인의 판단에 따릅니다.',
+        '보험모집 종사자의 소속·명칭과 모집 질서 준수 사항은 관련 법령 및 GA 내부 기준을 따릅니다.',
+        '게시글과 자료의 무단 복제·배포를 금합니다.'
+      ]];
+    openModal({
+      title: text[0],
+      size: 'narrow',
+      html: text[1].map((p) => `<p style="font-size:11.5px;line-height:1.9;color:var(--body);margin-bottom:9px">${esc(p)}</p>`).join('')
+    });
+  }
+
+  /* ================================================================= */
+  document.addEventListener('DOMContentLoaded', () => {
+    boot().catch((e) => {
+      console.error('[boot] 실패', e);
+      toast('사이트를 불러오지 못했습니다. 새로고침해 주세요.', 'err');
+    });
+  });
+})();

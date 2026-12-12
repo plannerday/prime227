@@ -1,0 +1,412 @@
+/* =====================================================================
+   supabase-client.js — 실제 Supabase 연동 / 데모 모드 이중 구조
+   ---------------------------------------------------------------------
+   ① 아래 두 값을 채우면  →  진짜 Supabase에 붙어서 동작합니다.
+   ② 둘 중 하나라도 비어 있으면 → 자동으로 "데모 모드"로 동작합니다.
+      (데모 모드: 브라우저 localStorage에 저장, 데모 직원 로그인 체험 가능)
+
+   Supabase 대시보드 → Project Settings → API 에서 두 값을 복사해 넣으세요.
+   그다음 supabase/schema.sql 을 SQL Editor에서 한 번 실행하면 끝입니다.
+   ===================================================================== */
+
+window.SUPABASE_URL = 'https://hbvyjerjgsilrkgujkvg.supabase.co';
+window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
+
+(function () {
+  'use strict';
+
+  const DEMO = window.DEMO_DATA || { settings: {}, staff: [], posts: [] };
+  const K = {
+    settings: 'p227.settings',
+    staff: 'p227.staff',
+    posts: 'p227.posts',
+    session: 'p227.session',
+    seeded: 'p227.seeded.v1'
+  };
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+
+  const hasCreds = () =>
+    !!(String(window.SUPABASE_URL).trim() && String(window.SUPABASE_ANON_KEY).trim());
+
+  /* ================================================================
+     데모 저장소 (localStorage)
+     ================================================================ */
+  const store = {
+    read(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : clone(fallback);
+      } catch (e) {
+        return clone(fallback);
+      }
+    },
+    write(key, value) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+        return true;
+      } catch (e) {
+        console.warn('[demo] 저장 공간이 부족합니다.', e);
+        return false;
+      }
+    },
+    seed() {
+      if (localStorage.getItem(K.seeded) === 'yes') return;
+      this.write(K.settings, DEMO.settings);
+      this.write(K.staff, DEMO.staff);
+      this.write(K.posts, DEMO.posts);
+      localStorage.setItem(K.seeded, 'yes');
+    },
+    reset() {
+      [K.settings, K.staff, K.posts, K.session, K.seeded].forEach((k) => localStorage.removeItem(k));
+    }
+  };
+
+  /* ================================================================
+     공통 상태
+     ================================================================ */
+  const DB = {
+    mode: 'demo',
+    client: null,        // supabase-js 인스턴스 (live 모드)
+    session: null,       // { id, name, role, title, specialty, email }
+    _authListeners: [],
+
+    /* ---------------- 초기화 ---------------- */
+    async init() {
+      if (hasCreds()) {
+        try {
+          const mod = await import('https://esm.sh/@supabase/supabase-js@2.45.4');
+          this.client = mod.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY, {
+            auth: { persistSession: true, autoRefreshToken: true }
+          });
+          this.mode = 'live';
+          const { data } = await this.client.auth.getSession();
+          if (data && data.session) await this._loadLiveProfile(data.session.user);
+          this.client.auth.onAuthStateChange(async (event, sess) => {
+            if (sess && sess.user) await this._loadLiveProfile(sess.user);
+            else this.session = null;
+            this._emitAuth();
+          });
+          return this.mode;
+        } catch (err) {
+          console.error('[supabase] 연결 실패 — 데모 모드로 전환합니다.', err);
+          this.client = null;
+          this.mode = 'demo';
+        }
+      }
+      store.seed();
+      const saved = store.read(K.session, null);
+      this.session = saved && saved.id ? saved : null;
+      this.mode = 'demo';
+      return this.mode;
+    },
+
+    async _loadLiveProfile(user) {
+      try {
+        const { data, error } = await this.client
+          .from('profiles')
+          .select('id,name,role,title,specialty')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (error) throw error;
+        if (!data) {
+          // profiles에 등록되지 않은 계정 → 직원 권한 없음
+          this.session = { id: user.id, email: user.email, name: user.email, role: null, staff: false };
+        } else {
+          this.session = { id: data.id, email: user.email, name: data.name, role: data.role, title: data.title, specialty: data.specialty, staff: true };
+        }
+      } catch (err) {
+        console.warn('[supabase] 프로필 조회 실패', err);
+        this.session = { id: user.id, email: user.email, name: user.email, role: null, staff: false };
+      }
+    },
+
+    /* ---------------- 인증 ---------------- */
+    onAuth(cb) { this._authListeners.push(cb); },
+    _emitAuth() { this._authListeners.forEach((cb) => { try { cb(this.session); } catch (e) { console.warn(e); } }); },
+
+    getSession() { return this.session; },
+    isStaff() { return !!(this.session && this.session.staff !== false && this.session.id); },
+    isAdmin() { return !!(this.isStaff() && this.session.role === 'admin'); },
+    /* 지사장 또는 관리자 = 지점 설정·설계사 정보 수정 권한 */
+    isManager() { return !!(this.isStaff() && (this.session.role === 'branch_manager' || this.session.role === 'admin')); },
+    roleLabel(role) {
+      return ({ admin: '총괄', branch_manager: '지사장', agent: '설계사' })[role] || '직원';
+    },
+
+    async signIn(email, password) {
+      if (this.mode === 'demo') throw new Error('데모 모드에서는 아래 직원 계정을 눌러 로그인해 주세요.');
+      const { error } = await this.client.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      const { data } = await this.client.auth.getSession();
+      if (data && data.session) await this._loadLiveProfile(data.session.user);
+      this._emitAuth();
+      return this.session;
+    },
+
+    /* 데모 모드 전용: 5인 중 한 명으로 체험 로그인 */
+    signInDemo(staffId) {
+      const staff = this.getStaffSync().find((s) => s.id === staffId);
+      if (!staff) throw new Error('직원을 찾을 수 없습니다.');
+      this.session = {
+        id: staff.id, name: staff.name, role: staff.role,
+        title: staff.title, specialty: staff.specialty,
+        email: 'demo@prime227.local', staff: true
+      };
+      store.write(K.session, this.session);
+      this._emitAuth();
+      return this.session;
+    },
+
+    async signOut() {
+      if (this.mode === 'live' && this.client) {
+        try { await this.client.auth.signOut(); } catch (e) { /* ignore */ }
+      }
+      this.session = null;
+      if (this.mode === 'demo') localStorage.removeItem(K.session);
+      this._emitAuth();
+    },
+
+    /* ---------------- 지점 설정 ---------------- */
+    async getSettings() {
+      if (this.mode === 'demo') return store.read(K.settings, DEMO.settings);
+      const { data, error } = await this.client.from('branch_settings').select('*').eq('id', 1).maybeSingle();
+      if (error) { console.warn('[supabase] branch_settings 조회 실패', error); return clone(DEMO.settings); }
+      return data ? Object.assign(clone(DEMO.settings), this._fromRow(data)) : clone(DEMO.settings);
+    },
+
+    async saveSettings(patch) {
+      if (this.mode === 'demo') {
+        const next = Object.assign(store.read(K.settings, DEMO.settings), patch);
+        if (!store.write(K.settings, next)) throw new Error('저장 공간이 부족합니다.');
+        return next;
+      }
+      const row = Object.assign({ id: 1 }, this._toRow(patch), { updated_at: new Date().toISOString() });
+      const { data, error } = await this.client.from('branch_settings').upsert(row).select().maybeSingle();
+      if (error) throw error;
+      return data ? this._fromRow(data) : patch;
+    },
+
+    _fromRow(r) {
+      return {
+        org_name: r.org_name, branch_name: r.branch_name, tagline: r.tagline,
+        address: r.address, hours: r.hours, saturday: r.saturday,
+        note_title: r.note_title, note_body: r.note_body,
+        consults_count: r.consults_count, reply_minutes: r.reply_minutes,
+        notice: r.notice || ''
+      };
+    },
+    _toRow(s) {
+      const out = {};
+      ['org_name', 'branch_name', 'tagline', 'address', 'hours', 'saturday', 'note_title', 'note_body', 'consults_count', 'reply_minutes', 'notice']
+        .forEach((k) => { if (s[k] !== undefined) out[k] = s[k]; });
+      return out;
+    },
+
+    /* ---------------- 직원(설계사) ----------------
+       · getStaff()      → 고객 화면 배너에 노출되는 5인 (show_in_banner = true)
+       · getAuthors()    → 작성자 표기용 전체 계정(관리자 포함)
+       · getStaffAdmin() → 설정 모달용 6계정 전체 */
+    getStaffSync() {
+      if (this.mode !== 'demo') return [];
+      return store.read(K.staff, DEMO.staff).sort((a, b) => (a.sort_order ?? 99) - (b.sort_order ?? 99));
+    },
+
+    async getStaff() {
+      if (this.mode === 'demo') {
+        return this.getStaffSync().filter((s) => s.show_in_banner !== false);
+      }
+      const { data, error } = await this.client.from('public_staff_profiles').select('*').order('sort_order', { ascending: true });
+      if (error) { console.warn('[supabase] 직원 목록 조회 실패', error); return []; }
+      return data || [];
+    },
+
+    async getAuthors() {
+      if (this.mode === 'demo') {
+        return this.getStaffSync().map((s) => ({ id: s.id, name: s.name, role: s.role, title: s.title, specialty: s.specialty }));
+      }
+      const { data, error } = await this.client.from('public_author_names').select('*');
+      if (error) { console.warn('[supabase] 작성자 목록 조회 실패', error); return []; }
+      return data || [];
+    },
+
+    async getStaffAdmin() {
+      if (this.mode === 'demo') return this.getStaffSync();
+      const { data, error } = await this.client.from('profiles')
+        .select('id,name,role,title,specialty,phone,open_chat_url,show_in_banner,sort_order')
+        .order('sort_order', { ascending: true });
+      if (error) { console.warn('[supabase] 계정 목록 조회 실패', error); return []; }
+      return data || [];
+    },
+
+    async saveStaff(list) {
+      if (this.mode === 'demo') {
+        const clean = list.map((s, i) => ({
+          id: s.id, name: s.name, role: s.role, title: s.title,
+          specialty: s.specialty, phone: s.phone, open_chat_url: s.open_chat_url,
+          show_in_banner: s.role === 'admin' ? false : s.show_in_banner !== false,
+          sort_order: s.sort_order === 0 ? 0 : (s.sort_order || i + 1)
+        }));
+        if (!store.write(K.staff, clean)) throw new Error('저장 공간이 부족합니다.');
+        return clean;
+      }
+      if (!this.isManager()) throw new Error('지사장 또는 관리자만 직원 정보를 수정할 수 있습니다.');
+      for (const s of list) {
+        const { error } = await this.client.from('profiles').update({
+          name: s.name, title: s.title, specialty: s.specialty,
+          phone: s.phone, open_chat_url: s.open_chat_url,
+          show_in_banner: s.role === 'admin' ? false : s.show_in_banner !== false
+        }).eq('id', s.id);
+        if (error) throw error;
+      }
+      return this.getStaffAdmin();
+    },
+
+    /* ---------------- 게시글 ---------------- */
+    async listPosts(opts) {
+      const o = Object.assign({ category: 'all', q: '', includePrivate: false, sort: 'recent' }, opts || {});
+      const q = (o.q || '').trim().toLowerCase();
+
+      let rows;
+      if (this.mode === 'demo') {
+        rows = store.read(K.posts, DEMO.posts);
+        if (!o.includePrivate) rows = rows.filter((p) => !p.is_private);
+      } else {
+        let query = this.client.from('posts').select('*');
+        if (!o.includePrivate) query = query.eq('is_private', false);
+        if (o.sort === 'views') query = query.order('views', { ascending: false });
+        else query = query.order('created_at', { ascending: false });
+        const { data, error } = await query.limit(300);
+        if (error) { console.error('[supabase] 게시글 조회 실패', error); throw error; }
+        rows = data || [];
+      }
+
+      if (o.category && o.category !== 'all') {
+        rows = o.category === 'private'
+          ? rows.filter((p) => p.is_private)
+          : rows.filter((p) => p.category === o.category);
+      }
+      if (q) {
+        rows = rows.filter((p) =>
+          (p.title || '').toLowerCase().includes(q) ||
+          (p.summary || '').toLowerCase().includes(q) ||
+          (p.body || '').toLowerCase().includes(q)
+        );
+      }
+      rows = rows.slice().sort((a, b) =>
+        o.sort === 'views'
+          ? (b.views || 0) - (a.views || 0)
+          : new Date(b.created_at) - new Date(a.created_at)
+      );
+      return rows;
+    },
+
+    async getPost(id) {
+      if (this.mode === 'demo') {
+        return store.read(K.posts, DEMO.posts).find((p) => p.id === id) || null;
+      }
+      const { data, error } = await this.client.from('posts').select('*').eq('id', id).maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+
+    async incrementViews(id) {
+      if (this.mode === 'demo') {
+        const posts = store.read(K.posts, DEMO.posts);
+        const p = posts.find((x) => x.id === id);
+        if (!p) return 0;
+        p.views = (p.views || 0) + 1;
+        store.write(K.posts, posts);
+        return p.views;
+      }
+      try {
+        const { data, error } = await this.client.rpc('increment_post_views', { post_id: id });
+        if (error) throw error;
+        return data;
+      } catch (e) {
+        console.warn('[supabase] 조회수 증가 실패', e);
+        return null;
+      }
+    },
+
+    async createPost(input) {
+      const now = new Date().toISOString();
+      const row = {
+        title: input.title, category: input.category, summary: input.summary || '',
+        body: input.body, is_private: !!input.is_private,
+        youtube_url: input.youtube_url || '', drive_url: input.drive_url || '',
+        image_url: input.image_url || ''
+      };
+      if (this.mode === 'demo') {
+        const posts = store.read(K.posts, DEMO.posts);
+        const post = Object.assign({
+          id: 'post-' + Date.now(),
+          author_id: this.session ? this.session.id : null,
+          views: 0, created_at: now, updated_at: now
+        }, row);
+        posts.unshift(post);
+        if (!store.write(K.posts, posts)) throw new Error('브라우저 저장 공간이 부족합니다. 이미지를 줄이거나 첨부를 빼고 저장해 주세요.');
+        return post;
+      }
+      if (!this.isStaff()) throw new Error('직원만 글을 쓸 수 있습니다.');
+      row.author_id = this.session.id;
+      const { data, error } = await this.client.from('posts').insert(row).select().maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+
+    async updatePost(id, input) {
+      const patch = {
+        title: input.title, category: input.category, summary: input.summary || '',
+        body: input.body, is_private: !!input.is_private,
+        youtube_url: input.youtube_url || '', drive_url: input.drive_url || '',
+        image_url: input.image_url || '',
+        updated_at: new Date().toISOString()
+      };
+      if (this.mode === 'demo') {
+        const posts = store.read(K.posts, DEMO.posts);
+        const p = posts.find((x) => x.id === id);
+        if (!p) throw new Error('글을 찾을 수 없습니다.');
+        Object.assign(p, patch);
+        if (!store.write(K.posts, posts)) throw new Error('브라우저 저장 공간이 부족합니다. 이미지를 줄이거나 첨부를 빼고 저장해 주세요.');
+        return p;
+      }
+      const { data, error } = await this.client.from('posts').update(patch).eq('id', id).select().maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+
+    async deletePost(id) {
+      if (this.mode === 'demo') {
+        const posts = store.read(K.posts, DEMO.posts).filter((p) => p.id !== id);
+        if (!store.write(K.posts, posts)) throw new Error('삭제 내용을 저장하지 못했습니다.');
+        return true;
+      }
+      const { error } = await this.client.from('posts').delete().eq('id', id);
+      if (error) throw error;
+      return true;
+    },
+
+    /* ---------------- 권한 헬퍼 ---------------- */
+    canEdit(post) {
+      if (!post || !this.isStaff()) return false;
+      if (this.session.role === 'admin') return true;        // 관리자: 모든 글
+      if (this.session.role === 'branch_manager') return true; // 지사장: 지점 전체
+      return post.author_id === this.session.id;             // 설계사: 본인 글
+    },
+
+    canRead(post) {
+      if (!post) return false;
+      return !post.is_private || this.isStaff();
+    },
+
+    /* 데모 데이터 초기화(설정 모달 안전장치) */
+    resetDemo() {
+      if (this.mode !== 'demo') return false;
+      store.reset();
+      store.seed();
+      return true;
+    }
+  };
+
+  window.DB = DB;
+})();

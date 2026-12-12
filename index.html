@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>프라임에셋 227본부 OO지사 · 보험 정보 커뮤니티</title>
+<meta name="description" content="프라임에셋 227본부 OO지사 — 실손·진단·자동차 보상 사례와 청구 서류를 지점 설계사 5인이 직접 정리하는 보험 정보 커뮤니티. 작성자 배지를 누르면 오픈채팅·전화·문자로 바로 상담 연결됩니다.">
+<meta name="theme-color" content="#0B2035">
+<meta property="og:title" content="프라임에셋 227본부 OO지사 · 보험 정보 커뮤니티">
+<meta property="og:description" content="지점 설계사 5인이 직접 쓰는 보상·청구 정보. 작성자 배지에서 바로 상담 연결.">
+<meta property="og:type" content="website">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B2035'/%3E%3Crect x='1' y='1' width='30' height='30' fill='none' stroke='%23C2A469'/%3E%3Ctext x='16' y='22' font-family='serif' font-size='16' fill='%23C2A469' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip" href="#board">본문으로 바로가기</a>
+
+<!-- ============================ HEADER ============================ -->
+<header class="hd">
+  <div class="hd-in">
+    <a class="brand" href="#top" aria-label="처음으로">
+      <span class="mark" aria-hidden="true"><span>P</span></span>
+      <span class="bname" id="brandName">프라임에셋 227본부<em id="brandSub">OO지사 · 보험 정보 커뮤니티</em></span>
+    </a>
+
+    <nav class="nav" aria-label="주요 메뉴">
+      <button type="button" class="on" data-nav="all">전체 정보</button>
+      <button type="button" data-nav="실손·보상">보상·청구 사례</button>
+      <button type="button" data-nav="약관·제도">약관·제도 꿀팁</button>
+      <button type="button" data-nav="about">지점 소개</button>
+    </nav>
+
+    <div class="hd-r" id="authArea"><!-- JS --></div>
+  </div>
+</header>
+
+<main id="top">
+  <!-- ============================ HERO ============================ -->
+  <section class="hero">
+    <div class="hero-in">
+      <div class="hero-l">
+        <div class="eyebrow"><i></i>PRIME ASSET · 227 BRANCH OFFICE</div>
+        <h1>보상의 <b>기준</b>을 아는 지점,<br>설계사가 직접 쓰는 정보</h1>
+        <p class="lede">실손·진단·자동차 보상 사례를 지점 설계사 5인이 직접 정리합니다. 작성자 배지를 누르면 그 설계사에게 바로 연결됩니다.</p>
+
+        <form class="search" id="searchForm" role="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+          <input id="searchInput" type="search" autocomplete="off" placeholder="예) 백내장 수술 실손 청구 서류" aria-label="게시글 검색">
+          <button class="sbtn" type="submit">검색</button>
+        </form>
+        <button class="sreset" id="searchReset" type="button">검색어 지우기</button>
+
+        <div class="tabs" id="tabs" role="tablist" aria-label="카테고리"><!-- JS --></div>
+      </div>
+
+      <aside class="hero-r" aria-label="지점 현황">
+        <div class="stat"><span class="k">누적 게시글</span><span class="v" id="statPosts">–<s>건</s></span></div>
+        <div class="stat"><span class="k">올해 상담 연결</span><span class="v" id="statConsults">–<s>건</s></span></div>
+        <div class="stat"><span class="k">평균 회신 시간</span><span class="v" id="statReply">–<s>분</s></span></div>
+        <div class="hero-note" id="heroNote"><b>12월 지점 상담 시간</b>평일 09:30 – 18:00 · 토요일 예약 상담<br>5인 모두 오픈채팅 상시 접수</div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============================ 설계사 5인 ============================ -->
+  <section class="sec prof" id="profiles">
+    <div class="shead">
+      <div class="l"><span class="srule" aria-hidden="true"></span><h2>우리 지점 상담 설계사</h2><span class="cnt" id="staffCount">5인</span></div>
+      <div class="r desc">지사장 1인 · 설계사 4인 · <b>오픈채팅 / 전화 / 문자</b>로 바로 연결</div>
+    </div>
+    <div class="cards" id="staffCards"><!-- JS --></div>
+  </section>
+
+  <!-- ============================ 게시판 ============================ -->
+  <section class="sec board" id="board">
+    <div class="shead">
+      <div class="l"><span class="srule" aria-hidden="true"></span><h2>커뮤니티 최신 정보</h2></div>
+      <div class="r">
+        <span class="only-pc">작성자 배지를 누르면 그 설계사 상담으로 연결됩니다 ·</span>
+        <button class="sortbtn" id="sortBtn" type="button" aria-label="정렬 방식 변경">최신순 ▾</button>
+      </div>
+    </div>
+
+    <div class="filterbar" id="filterBar"></div>
+
+    <div class="board-grid">
+      <div class="list" id="postList"><!-- JS --></div>
+
+      <aside class="side">
+        <div class="panel">
+          <div class="ptitle"><span>이번 주 많이 본 정보</span><em>WEEKLY</em></div>
+          <div id="rankList"><!-- JS --></div>
+        </div>
+
+        <div class="panel">
+          <div class="ptitle"><span>지점 안내</span><em>BRANCH</em></div>
+          <div class="info"><span>상담 시간</span><b id="infoHours">–</b></div>
+          <div class="info"><span>토요일</span><b id="infoSat">–</b></div>
+          <div class="info"><span>지점 위치</span><b id="infoAddr">–</b></div>
+          <div class="info"><span>상담 인원</span><b id="infoPeople">지사장 1 · 설계사 4</b></div>
+          <button class="openlink" id="openChatAll" type="button">
+            5인 오픈채팅 입장
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<!-- ============================ FOOTER ============================ -->
+<footer class="ft">
+  <div class="ft-in">
+    <div class="ft-top">
+      <div class="ft-brand" id="footBrand">프라임에셋 227본부 <span>OO지사 · 보험 정보 커뮤니티</span></div>
+      <div class="ft-links">
+        <button type="button" data-foot="about">지점 소개</button><i></i>
+        <button type="button" data-foot="privacy">개인정보처리방침</button><i></i>
+        <button type="button" data-foot="compliance">준법 안내</button>
+      </div>
+    </div>
+    <p class="ft-note"><b>GA 준법·정보제공 안내 —</b> 본 사이트는 보험 관련 정보 제공을 목적으로 운영되며, 특정 상품의 모집·권유·광고가 아닙니다. 게시된 보상 사례와 청구 서류는 개별 계약 약관과 사고 내용에 따라 결과가 달라질 수 있습니다. 상담 연결은 보험설계사와의 개별 상담으로 이루어지며, 계약 체결 여부는 고객 본인의 판단에 따릅니다. 게시글과 자료의 무단 복제·배포를 금합니다.</p>
+    <div class="ft-meta">
+      <span id="footMeta">보험모집 종사자 소속·명칭: 프라임에셋 227본부 OO지사 · 준법감시인 확인 완료 · © 2026 PRIME ASSET 227. All rights reserved.</span>
+      <span class="demo" id="demoTag" hidden>현재 데모 모드로 동작 중입니다 (Supabase 키를 넣으면 실제 서버로 전환)</span>
+    </div>
+  </div>
+</footer>
+
+<!-- ============================ MODAL ============================ -->
+<div class="modal-root" id="modalRoot" hidden>
+  <div class="modal-back" data-close="1"></div>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" id="modalBox">
+    <div class="mhead">
+      <div class="hl">
+        <h3 id="modalTitle">제목</h3>
+        <p id="modalSub" hidden></p>
+      </div>
+      <button class="mclose" type="button" aria-label="닫기" data-close="1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="mbody" id="modalBody"></div>
+    <div class="mfoot" id="modalFoot" hidden></div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
+
+<script src="js/demo-data.js"></script>
+<script src="js/supabase-client.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
