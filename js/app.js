@@ -64,7 +64,9 @@
     category: 'all',
     q: '',
     sort: 'recent',
-    session: null
+    session: null,
+    view: 'board',    // 'board' | 'selfcheck'
+    qcStep: 1
   };
 
   /* ------------------------------------------------------------- 토스트 */
@@ -249,6 +251,7 @@
   function bindStatic() {
     $('#searchForm').addEventListener('submit', (e) => {
       e.preventDefault();
+      showView('board');
       state.q = $('#searchInput').value.trim();
       renderAll();
       $('#board').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -256,11 +259,12 @@
     let t = null;
     $('#searchInput').addEventListener('input', (e) => {
       clearTimeout(t);
-      t = setTimeout(() => { state.q = e.target.value.trim(); renderAll(); }, 220);
+      t = setTimeout(() => { state.q = e.target.value.trim(); showView('board'); renderAll(); }, 220);
     });
     $('#searchReset').addEventListener('click', () => {
       $('#searchInput').value = '';
       state.q = '';
+      showView('board');
       renderAll();
     });
     $('#sortBtn').addEventListener('click', () => {
@@ -272,21 +276,9 @@
     $('#tabs').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-cat]');
       if (!btn) return;
+      showView('board');
       state.category = btn.dataset.cat;
       renderAll();
-    });
-    $$('.nav button').forEach((b) => {
-      b.addEventListener('click', () => {
-        const key = b.dataset.nav;
-        $$('.nav button').forEach((x) => x.classList.toggle('on', x === b));
-        if (key === 'about') {
-          $('#profiles').scrollIntoView({ behavior: 'smooth', block: 'start' });
-          return;
-        }
-        state.category = key;
-        renderAll();
-        $('#board').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
     });
     $('#openChatAll').addEventListener('click', openConsultList);
     document.addEventListener('click', (e) => {
@@ -385,7 +377,8 @@
     // 상단 메뉴 활성 표시 동기화
     $$('.nav button').forEach((b) => {
       const k = b.dataset.nav;
-      const active = (k === state.category) || (k === 'all' && state.category === 'all');
+      if (k === 'selfcheck') { b.classList.toggle('on', state.view === 'selfcheck'); return; }
+      const active = state.view !== 'selfcheck' && ((k === state.category) || (k === 'all' && state.category === 'all'));
       b.classList.toggle('on', active);
     });
   }
@@ -566,6 +559,223 @@
         </div>`).join('')}</div>
         <p class="pf-note">평일 상담 ${esc(state.settings.hours || '')} · ${esc(state.settings.saturday || '')}</p>`
     });
+  }
+
+  /* =================================================================
+     내 보험 셀프 점검 — 방문자용
+     · 입력값은 서버·DB·localStorage 어디에도 저장하지 않고
+       이 브라우저 메모리에서만 계산합니다.
+     ================================================================= */
+  const QC_META = {
+    cancer: { label: '암 진단비', w: 16, need: '특약별 진단비 금액과 소액암·유사암 지급 비율을 확인해 보세요.' },
+    brain: { label: '뇌혈관질환 진단비', w: 12, need: '뇌졸중·뇌출혈 등 지급 대상 질환과 진단 조건을 확인해 보세요.' },
+    heart: { label: '허혈성 심장질환 진단비', w: 12, need: '협심증·심근경색 지급 대상과 진단 조건을 확인해 보세요.' },
+    surgery: { label: '수술비(질병·상해)', w: 10, need: '1~5종 수술 분류 기준과 수술비 특약 가입 여부를 확인해 보세요.' },
+    silson: { label: '실손의료비', w: 20, need: '가입한 세대의 자기부담률과 비급여 특약 가입 여부를 확인해 보세요.' },
+    driver: { label: '운전자보험', w: 10, need: '교통사고처리지원금 한도와 변호사선임비·무보험차상해 특약을 확인해 보세요.' },
+    liability: { label: '일상생활배상책임', w: 8, need: '가족 단위 보장 여부와 보상 한도를 확인해 보세요.' },
+    disability: { label: '후유장해(질병·상해)', w: 12, need: '장해율 3%부터 지급되는지와 지급률표를 확인해 보세요.' }
+  };
+
+  const QC_TIERS = [
+    { min: 85, t: '핵심 보장이 두루 갖춰져 있습니다', d: '체크하신 항목은 대체로 갖춰져 있습니다. 금액과 지급 조건이 충분한지는 증권과 약관에서 한 번 더 확인해 보세요.' },
+    { min: 65, t: '큰 틀은 갖췄고, 몇 가지는 확인이 필요합니다', d: '주요 보장은 갖추신 편입니다. 체크하지 않은 항목의 가입 여부와 금액을 증권에서 확인해 보세요.' },
+    { min: 45, t: '점검해 볼 항목이 여럿 있습니다', d: '체크하지 않은 항목이 여럿 있습니다. 가입이 없을 수도 있고, 있어도 기억나지 않을 수 있으니 증권에서 확인해 보세요.' },
+    { min: 0, t: '기본 보장부터 확인해 보시면 좋겠습니다', d: '체크된 항목이 적습니다. 지금 가입한 보장을 먼저 확인하고, 궁금한 점은 설계사에게 물어보세요.' }
+  ];
+
+  const QC_HIST = {
+    none: '',
+    family: '가족력(암·뇌·심장 등)이 있다고 답하셨습니다. 진단비 보장 금액과 함께 정기 검진 일정을 확인해 보세요.',
+    hospital: '최근 5년 내 입원·수술·통원 이력이 있다고 답하셨습니다. 새 계약이나 보장 변경 시 알릴 의무(질문표)를 확인하고, 기존 계약의 청구 누락이 없는지도 함께 확인해 보세요.',
+    both: '가족력과 최근 5년 병원 이용이 모두 있다고 답하셨습니다. 진단비 금액·정기 검진과 함께, 새 계약 시 알릴 의무(질문표) 내용을 확인해 보세요.'
+  };
+
+  function showView(name) {
+    state.view = name;
+    const isQC = name === 'selfcheck';
+    const board = $('#board'), sc = $('#selfcheck'), teaser = $('#qcTeaser');
+    if (board) board.hidden = isQC;
+    if (sc) sc.hidden = !isQC;
+    if (teaser) teaser.hidden = isQC;
+    $$('.nav button').forEach((b) => {
+      b.classList.toggle('on', b.dataset.nav === (isQC ? 'selfcheck' : state.category));
+    });
+  }
+
+  function qcSetStep(n) {
+    state.qcStep = n;
+    [1, 2, 3].forEach((i) => {
+      const pane = $('#qcPane' + i);
+      if (pane) { pane.hidden = i !== n; }
+      const dot = $('.qc-steps [data-dot="' + i + '"]');
+      if (dot) {
+        dot.classList.toggle('on', i === n);
+        dot.classList.toggle('done', i < n);
+      }
+    });
+  }
+
+  function qcGenNote() {
+    const radio = $('input[name="qcGen"]:checked');
+    const box = $('#qcGenNote');
+    if (!box) return;
+    if (!radio) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = '<b>' + esc(radio.dataset.name) + ' — ' + esc(radio.dataset.line) + '</b>' + esc(radio.dataset.note);
+  }
+
+  function qcRenderResult() {
+    const checked = $$('input[name="qcChk"]:checked').map((x) => x.value);
+    const score = checked.reduce((s, v) => s + ((QC_META[v] || {}).w || 0), 0);
+    const tier = QC_TIERS.find((t) => score >= t.min) || QC_TIERS[QC_TIERS.length - 1];
+    const histEl = $('input[name="qcHist"]:checked');
+    const hist = histEl ? histEl.value : 'none';
+    const genEl = $('input[name="qcGen"]:checked');
+    const need = Object.keys(QC_META).filter((k) => checked.indexOf(k) < 0);
+
+    const okHtml = checked.length
+      ? checked.map((k) => '<li><b>' + esc(QC_META[k].label) + '</b></li>').join('')
+      : '<li class="qcr-empty">체크된 항목이 없습니다. 증권에서 가입 보장을 한 번 확인해 보세요.</li>';
+    const needHtml = need.length
+      ? need.map((k) => '<li><b>' + esc(QC_META[k].label) + '</b><span>' + esc(QC_META[k].need) + '</span></li>').join('')
+      : '<li class="qcr-empty">체크되지 않은 항목이 없습니다. 금액과 지급 조건만 증권에서 확인해 보세요.</li>';
+
+    const genHtml = genEl
+      ? '<div class="qcr-hint"><b>' + esc(genEl.dataset.name) + ' 실손보험 메모</b> ' + esc(genEl.dataset.line) + ' ' + esc(genEl.dataset.note) + '</div>'
+      : '';
+    const histHtml = QC_HIST[hist] ? '<div class="qcr-hint"><b>가족력 · 병원 이용</b> ' + esc(QC_HIST[hist]) + '</div>' : '';
+
+    $('#qcResult').innerHTML = `
+      <div class="qc-head">
+        <span class="qc-no">STEP 03</span>
+        <h3>내 보험 셀프 점검 결과</h3>
+        <p>체크하신 내용만으로 정리한 참고 결과입니다. 실제 보장은 증권과 약관으로 확인해 주세요.</p>
+      </div>
+
+      <div class="qcr-top">
+        <div class="qcr-score">
+          <div class="donut" style="--p:${score}"><span><b>${score}</b><s>/100</s></span></div>
+          <div class="qcr-cap">준비도 점검 점수<br>(보장 충분도 평가 아님)</div>
+        </div>
+        <div class="qcr-sum">
+          <span class="qcr-eyebrow">CHECK RESULT</span>
+          <h3>${esc(tier.t)}</h3>
+          <p>${esc(tier.d)}</p>
+          <div class="qcr-tags">
+            <span class="qcr-tag">체크 <b>${checked.length}</b>개</span>
+            <span class="qcr-tag">확인 필요 <b>${need.length}</b>개</span>
+            <span class="qcr-tag">${esc(genEl ? genEl.dataset.name : '실손 세대 미확인')}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="qcr-cols">
+        <div class="qcr-box ok">
+          <div class="bt"><i></i>잘 챙긴 부분 (${checked.length})</div>
+          <ul>${okHtml}</ul>
+        </div>
+        <div class="qcr-box need">
+          <div class="bt"><i></i>점검이 필요한 항목 (${need.length})</div>
+          <ul>${needHtml}</ul>
+        </div>
+      </div>
+
+      ${genHtml}
+      ${histHtml}
+
+      <div class="qcr-cta">
+        <div class="cl">
+          <b>점검 결과로 지점 설계사님께 편하게 물어보기</b>
+          <p>점검 내용을 보내실 필요 없습니다. "이런 항목이 기억나지 않는다" 정도로 말씀하셔도 됩니다.</p>
+        </div>
+        <div class="acts">
+          <button class="qbtn" type="button" id="qcAsk">설계사님께 물어보기
+            <svg viewBox="0 0 24 24" aria-hidden="true" style="width:11px;height:11px;stroke:#20180A;stroke-width:2;fill:none"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+          <button class="qbtn ghost" type="button" id="qcConsult">오픈채팅·전화·문자</button>
+        </div>
+      </div>
+
+      <div class="qcr-privacy">${I.lock}
+        <span><b>입력값은 저장되지 않습니다.</b> 체크하신 내용은 서버·데이터베이스로 전송되지 않고 이 브라우저 안에서만 계산되며, 새로고침하면 사라집니다. 회원가입도 없습니다.</span>
+      </div>
+
+      <div class="qcr-foot">
+        <p>이 점검은 체크한 항목의 비중을 합산한 참고용 안내입니다. 보장의 충분함이나 보험금 지급을 판단한 결과가 아니며, 실제 보장 여부·지급 조건은 가입하신 상품의 약관·특약과 진료 내용에 따라 다릅니다. 점수는 보험사·설계사에게 전달되지 않습니다.</p>
+        <button class="qc-back" type="button" id="qcAgain">다시 점검하기</button>
+        <button class="qc-back" type="button" id="qcEdit">2단계로 돌아가기</button>
+      </div>`;
+
+    const ask = $('#qcAsk');
+    if (ask) ask.addEventListener('click', () => {
+      const prof = $('#profiles');
+      prof.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      prof.classList.add('qc-flash');
+      setTimeout(() => prof.classList.remove('qc-flash'), 2600);
+      toast('바로 위 설계사 카드의 오픈채팅·전화·문자로 편하게 물어보세요.');
+    });
+    const consult = $('#qcConsult');
+    if (consult) consult.addEventListener('click', () => openConsultList());
+    const again = $('#qcAgain');
+    if (again) again.addEventListener('click', () => { qcReset(); $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    const edit = $('#qcEdit');
+    if (edit) edit.addEventListener('click', () => qcSetStep(2));
+  }
+
+  function qcReset() {
+    $$('input[name="qcGen"]').forEach((x) => { x.checked = false; x.closest('.qc-gen').classList.remove('on'); });
+    $$('input[name="qcChk"]').forEach((x) => { x.checked = false; x.closest('.qc-item').classList.remove('on'); });
+    $$('input[name="qcHist"]').forEach((x, i) => {
+      x.checked = i === 0;
+      x.closest('.qc-hist').classList.toggle('on', i === 0);
+    });
+    const box = $('#qcGenNote');
+    if (box) { box.hidden = true; box.innerHTML = ''; }
+    qcSetStep(1);
+    state.qcStep = 1;
+  }
+
+  function bindSelfCheck() {
+    const teaser = $('#qcTeaserBtn');
+    if (teaser) teaser.addEventListener('click', () => {
+      showView('selfcheck');
+      $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    const gens = $('#qcGens');
+    if (gens) gens.addEventListener('change', (e) => {
+      if (!e.target.matches('input[name="qcGen"]')) return;
+      $$('.qc-gen', gens).forEach((l) => l.classList.toggle('on', l.querySelector('input').checked));
+      qcGenNote();
+    });
+
+    const pane2 = $('#qcPane2');
+    if (pane2) pane2.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t.matches('input[name="qcChk"]')) t.closest('.qc-item').classList.toggle('on', t.checked);
+      if (t.matches('input[name="qcHist"]')) {
+        $$('.qc-hist', pane2).forEach((l) => l.classList.toggle('on', l.querySelector('input').checked));
+      }
+    });
+
+    const next1 = $('#qcNext1');
+    if (next1) next1.addEventListener('click', () => {
+      if (!$('input[name="qcGen"]:checked')) { toast('실손보험 세대를 먼저 선택해 주세요. 모르시면 ‘잘 모름’을 골라 주세요.'); return; }
+      qcSetStep(2);
+      $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    const back2 = $('#qcBack2');
+    if (back2) back2.addEventListener('click', () => qcSetStep(1));
+    const next2 = $('#qcNext2');
+    if (next2) next2.addEventListener('click', () => {
+      qcRenderResult();
+      qcSetStep(3);
+      $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    // 기본 상태
+    $$('input[name="qcHist"]').forEach((x, i) => x.closest('.qc-hist').classList.toggle('on', i === 0 && x.checked));
   }
 
   /* =================================================================
@@ -1221,9 +1431,39 @@
     });
   }
 
+  /* =================================================================
+     상단 메뉴 · 셀프 점검 진입은 데이터 로드와 무관하게 바로 붙입니다.
+     (Supabase 연결이 느린 환경에서도 메뉴가 죽어 있지 않도록)
+     ================================================================= */
+  function bindShell() {
+    $$('.nav button').forEach((b) => {
+      b.addEventListener('click', () => {
+        const key = b.dataset.nav;
+        if (key === 'about') {
+          $$('.nav button').forEach((x) => x.classList.toggle('on', x === b));
+          $('#profiles').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        if (key === 'selfcheck') {
+          showView('selfcheck');
+          $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
+        showView('board');
+        state.category = key;
+        renderAll();
+        $('#board').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    });
+    bindSelfCheck();
+  }
+
   /* ================================================================= */
   document.addEventListener('DOMContentLoaded', () => {
-    boot().catch((e) => {
+    bindShell();
+    boot().then(() => {
+      document.documentElement.setAttribute('data-app-ready', '1');
+    }).catch((e) => {
       console.error('[boot] 실패', e);
       toast('사이트를 불러오지 못했습니다. 새로고침해 주세요.', 'err');
     });

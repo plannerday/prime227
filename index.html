@@ -27,6 +27,7 @@
       <button type="button" class="on" data-nav="all">전체 정보</button>
       <button type="button" data-nav="실손·보상">보상·청구 사례</button>
       <button type="button" data-nav="약관·제도">약관·제도 꿀팁</button>
+      <button type="button" class="nav-qc" data-nav="selfcheck">내 보험 셀프 점검<i aria-hidden="true">1분</i></button>
       <button type="button" data-nav="about">지점 소개</button>
     </nav>
 
@@ -71,6 +72,20 @@
     <div class="cards" id="staffCards"><!-- JS --></div>
   </section>
 
+  <!-- ============================ 셀프 점검 진입 배너 ============================ -->
+  <section class="sec qc-teaser" id="qcTeaser">
+    <button class="qct" type="button" id="qcTeaserBtn">
+      <span class="qct-l">
+        <span class="qct-tag">SELF CHECK</span>
+        <b>내 보험 셀프 점검</b>
+        <span class="qct-d">실손보험 세대 + 주요 보장 8개를 1분이면 확인할 수 있습니다 · 입력값은 저장되지 않습니다</span>
+      </span>
+      <span class="qct-go">점검 시작
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </span>
+    </button>
+  </section>
+
   <!-- ============================ 게시판 ============================ -->
   <section class="sec board" id="board">
     <div class="shead">
@@ -104,6 +119,161 @@
           </button>
         </div>
       </aside>
+    </div>
+  </section>
+
+  <!-- ============================ 내 보험 셀프 점검 ============================ -->
+  <section class="sec qc" id="selfcheck" hidden>
+    <div class="shead">
+      <div class="l"><span class="srule" aria-hidden="true"></span><h2>내 보험 셀프 점검</h2><span class="cnt">방문자용 · 저장 없음</span></div>
+      <div class="r desc">체크한 내용은 <b>어디에도 저장되지 않고</b> 이 브라우저 안에서만 계산됩니다</div>
+    </div>
+
+    <div class="qc-wrap">
+      <ol class="qc-steps" aria-label="점검 단계">
+        <li class="on" data-dot="1"><b>1</b><span>실손 세대</span></li>
+        <li data-dot="2"><b>2</b><span>보장 체크</span></li>
+        <li data-dot="3"><b>3</b><span>결과 확인</span></li>
+      </ol>
+
+      <!-- ---------- 1단계: 실손 세대 ---------- -->
+      <div class="qc-pane on" id="qcPane1">
+        <div class="qc-head">
+          <span class="qc-no">STEP 01</span>
+          <h3>가입한 실손보험은 몇 세대인가요?</h3>
+          <p>보험증권의 <b>최초 가입일</b>로 나뉩니다. 기억나지 않으면 ‘잘 모름’을 골라 주세요.</p>
+        </div>
+
+        <div class="qc-gens" id="qcGens" role="radiogroup" aria-label="실손보험 세대 선택">
+          <label class="qc-gen">
+            <input type="radio" name="qcGen" value="1" data-name="1세대" data-line="자기부담이 낮은 대신 갱신 때 보험료 인상 폭이 큰 편입니다."
+              data-note="2009년 9월 이전에 판매된 상품입니다. 회사·상품마다 조건이 달라(자기부담 손보 0%·생보 20% 수준) 증권과 약관을 봐야 합니다. 재가입 조항이 없어 가입 당시 약관이 유지되는 계약이 많습니다.">
+            <span class="gb"><b>1세대</b><em>~2009.9월</em></span>
+            <span class="gt">자기부담 낮음 · 보험료 인상 폭 큼</span>
+          </label>
+          <label class="qc-gen">
+            <input type="radio" name="qcGen" value="2" data-name="2세대" data-line="자기부담이 생기고 약관이 표준화된 세대입니다."
+              data-note="2009년 10월 ~ 2017년 3월 판매. 급여·비급여가 한 계약에 있고 자기부담은 상품형에 따라 10%·20% 수준입니다. 도수치료·비급여 주사·비급여 MRI가 기본 보장에 들어 있는 상품형이 있어 약관 확인이 필요합니다.">
+            <span class="gb"><b>2세대</b><em>2009.10 – 2017.3</em></span>
+            <span class="gt">표준화 실손 · 비급여도 기본 보장</span>
+          </label>
+          <label class="qc-gen">
+            <input type="radio" name="qcGen" value="3" data-name="3세대" data-line="도수치료·주사·MRI(3대 비급여)가 특약으로 분리된 세대입니다."
+              data-note="2017년 4월 ~ 2021년 6월 판매. 3대 비급여를 특약으로 떼어 내 자기부담 30%와 연간 횟수·금액 한도가 붙었습니다. 특약에 가입하지 않았다면 그 항목은 보장되지 않습니다.">
+            <span class="gb"><b>3세대</b><em>2017.4 – 2021.6</em></span>
+            <span class="gt">3대 비급여 특약 분리 · 자기부담 30%</span>
+          </label>
+          <label class="qc-gen">
+            <input type="radio" name="qcGen" value="4" data-name="4세대" data-line="급여는 주계약, 비급여는 특약으로 나뉘고 비급여 이용량에 따라 보험료가 할인·할증됩니다."
+              data-note="2021년 7월 ~ 2026년 5월 5일 판매. 급여 자기부담 20%, 비급여 특약 30% 수준입니다. 재가입 주기가 5년으로 짧고, 2026년 7월부터 5년 주기 순차 전환이 진행되고 있습니다.">
+            <span class="gb"><b>4세대</b><em>2021.7 – 2026.5.5</em></span>
+            <span class="gt">급여·비급여 분리 · 재가입 5년</span>
+          </label>
+          <label class="qc-gen">
+            <input type="radio" name="qcGen" value="5" data-name="5세대" data-line="비급여가 중증(특약1)과 비중증(특약2)으로 다시 나뉜 세대입니다."
+              data-note="2026년 5월 6일부터 판매. 급여 입원 20%·통원은 건강보험 본인부담률 연동, 중증 비급여는 기존 수준(30%), 비중증 비급여는 연간 1,000만원·자기부담 50% 수준이고 도수치료·체외충격파·비급여 주사제는 보장에서 빠졌습니다.">
+            <span class="gb"><b>5세대</b><em>2026.5.6 –</em></span>
+            <span class="gt">중증·비중증 비급여 분리</span>
+          </label>
+          <label class="qc-gen">
+            <input type="radio" name="qcGen" value="0" data-name="세대 미확인" data-line="증권의 가입일자로 세대를 확인할 수 있습니다."
+              data-note="2009년 9월 이전 1세대 · 2009년 10월~2017년 3월 2세대 · 2017년 4월~2021년 6월 3세대 · 2021년 7월~2026년 5월 5일 4세대 · 2026년 5월 6일 이후 5세대입니다. 재가입·전환 이력이 있으면 지금 적용되는 약관이 다를 수 있으니 보험사 앱의 증권이나 재가입 안내문을 확인해 보세요.">
+            <span class="gb"><b>잘 모름</b><em>확인 방법 안내</em></span>
+            <span class="gt">증권 가입일자로 확인</span>
+          </label>
+        </div>
+
+        <div class="qc-note" id="qcGenNote" hidden></div>
+
+        <div class="qc-foot">
+          <p class="qc-mini">같은 세대라도 표준형·선택형에 따라 자기부담률이 다를 수 있습니다. 실제 조건은 증권과 약관이 기준입니다.</p>
+          <button class="qc-btn" type="button" id="qcNext1">2단계 · 보장 체크
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- ---------- 2단계: 보장 체크 ---------- -->
+      <div class="qc-pane" id="qcPane2" hidden>
+        <div class="qc-head">
+          <span class="qc-no">STEP 02</span>
+          <h3>가입되어 있다고 알고 있는 보장에 체크해 주세요</h3>
+          <p>기억나지 않으면 비워 두세요. 비워 둔 항목은 ‘확인이 필요한 항목’으로 정리해 드립니다.</p>
+        </div>
+
+        <div class="qc-group">
+          <div class="qc-gt">진단비 · 3대 질병</div>
+          <div class="qc-items cols3">
+            <label class="qc-item">
+              <input type="checkbox" name="qcChk" value="cancer" data-w="16" data-label="암 진단비">
+              <span class="qi"><b>암 진단비</b><em>일반암·소액암·유사암 지급 조건이 특약마다 다릅니다</em></span>
+            </label>
+            <label class="qc-item">
+              <input type="checkbox" name="qcChk" value="brain" data-w="12" data-label="뇌혈관질환 진단비">
+              <span class="qi"><b>뇌혈관질환 진단비</b><em>뇌졸중·뇌출혈 등 지급 대상 질환 범위를 봅니다</em></span>
+            </label>
+            <label class="qc-item">
+              <input type="checkbox" name="qcChk" value="heart" data-w="12" data-label="허혈성 심장질환 진단비">
+              <span class="qi"><b>허혈성 심장질환 진단비</b><em>협심증·심근경색의 진단 조건이 상품마다 다릅니다</em></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="qc-group">
+          <div class="qc-gt">치료비 · 실손</div>
+          <div class="qc-items">
+            <label class="qc-item">
+              <input type="checkbox" name="qcChk" value="surgery" data-w="10" data-label="수술비">
+              <span class="qi"><b>수술비 (질병·상해)</b><em>1~5종 수술 분류와 특약 가입 여부를 확인합니다</em></span>
+            </label>
+            <label class="qc-item">
+              <input type="checkbox" name="qcChk" value="silson" data-w="20" data-label="실손의료비">
+              <span class="qi"><b>실손의료비 (입원·통원)</b><em>세대별 자기부담률과 비급여 특약 가입 여부가 다릅니다</em></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="qc-group">
+          <div class="qc-gt">생활 · 운전자 · 후유장해</div>
+          <div class="qc-items cols3">
+            <label class="qc-item">
+              <input type="checkbox" name="qcChk" value="driver" data-w="10" data-label="운전자보험">
+              <span class="qi"><b>운전자보험</b><em>교통사고처리지원금·변호사선임비 등 형사·행정 비용</em></span>
+            </label>
+            <label class="qc-item">
+              <input type="checkbox" name="qcChk" value="liability" data-w="8" data-label="일상생활배상책임">
+              <span class="qi"><b>일상생활배상책임</b><em>가족이 생활 중 남에게 입힌 손해를 보상하는 특약</em></span>
+            </label>
+            <label class="qc-item">
+              <input type="checkbox" name="qcChk" value="disability" data-w="12" data-label="후유장해">
+              <span class="qi"><b>후유장해 (질병·상해)</b><em>장해율 3%부터 지급되는지, 지급률표를 봅니다</em></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="qc-group">
+          <div class="qc-gt">가족력 · 최근 병원 이용</div>
+          <div class="qc-hists" role="radiogroup" aria-label="가족력·최근 병원 이용 여부">
+            <label class="qc-hist"><input type="radio" name="qcHist" value="none" checked><span>해당 없음</span></label>
+            <label class="qc-hist"><input type="radio" name="qcHist" value="family"><span>가족력 있음</span></label>
+            <label class="qc-hist"><input type="radio" name="qcHist" value="hospital"><span>최근 5년 병원 이용</span></label>
+            <label class="qc-hist"><input type="radio" name="qcHist" value="both"><span>둘 다</span></label>
+          </div>
+          <p class="qc-mini qc-mini-in">이 선택은 결과 화면의 확인 포인트에만 쓰이며, 보험사·설계사에게 전달되지 않습니다.</p>
+        </div>
+
+        <div class="qc-foot">
+          <button class="qc-back" type="button" id="qcBack2">← 1단계</button>
+          <button class="qc-btn" type="button" id="qcNext2">점검 결과 보기
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- ---------- 3단계: 결과 ---------- -->
+      <div class="qc-pane" id="qcPane3" hidden>
+        <div id="qcResult"><!-- JS --></div>
+      </div>
     </div>
   </section>
 </main>
