@@ -65,8 +65,9 @@
     q: '',
     sort: 'recent',
     session: null,
-    view: 'board',    // 'board' | 'selfcheck'
-    qcStep: 1
+    view: 'board',    // 'board' | 'selfcheck' | 'silson'
+    qcStep: 1,
+    sl: { gen: 0, prem: 0, freq: 'low' }
   };
 
   /* ------------------------------------------------------------- 토스트 */
@@ -377,8 +378,8 @@
     // 상단 메뉴 활성 표시 동기화
     $$('.nav button').forEach((b) => {
       const k = b.dataset.nav;
-      if (k === 'selfcheck') { b.classList.toggle('on', state.view === 'selfcheck'); return; }
-      const active = state.view !== 'selfcheck' && ((k === state.category) || (k === 'all' && state.category === 'all'));
+      if (k === 'selfcheck' || k === 'silson') { b.classList.toggle('on', state.view === k); return; }
+      const active = state.view === 'board' && ((k === state.category) || (k === 'all' && state.category === 'all'));
       b.classList.toggle('on', active);
     });
   }
@@ -596,12 +597,16 @@
   function showView(name) {
     state.view = name;
     const isQC = name === 'selfcheck';
-    const board = $('#board'), sc = $('#selfcheck'), teaser = $('#qcTeaser');
-    if (board) board.hidden = isQC;
+    const isSL = name === 'silson';
+    const board = $('#board'), sc = $('#selfcheck'), teaser = $('#qcTeaser'), sl = $('#silson');
+    if (board) board.hidden = isQC || isSL;
     if (sc) sc.hidden = !isQC;
-    if (teaser) teaser.hidden = isQC;
+    if (teaser) teaser.hidden = isQC || isSL;
+    if (sl) sl.hidden = !isSL;
     $$('.nav button').forEach((b) => {
-      b.classList.toggle('on', b.dataset.nav === (isQC ? 'selfcheck' : state.category));
+      const k = b.dataset.nav;
+      if (k === 'selfcheck' || k === 'silson') { b.classList.toggle('on', k === name); return; }
+      b.classList.toggle('on', name === 'board' && (k === state.category || (k === 'all' && state.category === 'all')));
     });
   }
 
@@ -778,6 +783,313 @@
 
     // 기본 상태
     $$('input[name="qcHist"]').forEach((x, i) => x.closest('.qc-hist').classList.toggle('on', i === 0 && x.checked));
+  }
+
+  /* =================================================================
+     실손 유지 vs 5세대 전환 비교기
+     · 입력값은 서버·DB·localStorage 어디에도 저장하지 않고
+       이 브라우저 메모리에서만 계산합니다.
+     · 5세대 실손 수치는 2026.5.6 출시 기준 공개 자료를 근거로 한 추정입니다.
+     ================================================================= */
+  const SL_GEN = {
+    1: { name: '1세대', factor: [0.22, 0.27], self: 0.10, line: '보험료가 높은 대신 자기부담이 낮은 세대' },
+    2: { name: '2세대', factor: [0.31, 0.37], self: 0.20, line: '표준화 약관 · 비급여도 기본 보장' },
+    3: { name: '3세대', factor: [0.50, 0.62], self: 0.30, line: '3대 비급여 특약 분리 · 자기부담 30%' },
+    4: { name: '4세대', factor: [0.65, 0.75], self: 0.30, line: '급여·비급여 분리 · 재가입 5년' }
+  };
+
+  // 연간 비급여 진료비와 그중 도수·체외충격파·비급여 주사(5세대 보장 제외) 비중의 가정값입니다.
+  const SL_FREQ = {
+    low: { name: '거의 안 감', spend: 200000, excl: 0.15 },
+    mid: { name: '연 1~2회', spend: 800000, excl: 0.40 },
+    high: { name: '자주 감 · 도수·주사', spend: 3000000, excl: 0.70 }
+  };
+
+  const SL_ROWS = [
+    { l: '비중증 비급여 자기부담',
+      v: { 1: '0~20% (회사·상품별)', 2: '20% 수준', 3: '30% (3대 비급여 특약)', 4: '30% (통원 Max[30%, 3만원])' },
+      n: '50% (통원 Max[50%, 5만원])' },
+    { l: '비급여 연간 보장한도',
+      v: { 1: '상품별 (사실상 제한 없음)', 2: '상품별 (급여·비급여 합산)', 3: '비급여 연 5,000만원 수준', 4: '비급여 연 5,000만원 · 통원 회당 20만원' },
+      n: '연 1,000만원 · 통원 일당 20만원 · 입원 회당 300만원' },
+    { l: '도수·체외충격파·비급여 주사',
+      v: { 1: '보장 (자기부담 낮음)', 2: '기본 보장에 포함된 상품형이 있음', 3: '특약 가입 시 보장 (횟수·금액 한도)', 4: '보장 (특약, 한도 내)' },
+      n: '보장 제외 — 전액 본인 부담' },
+    { l: '중증 비급여 (암·뇌·심장)',
+      v: { 1: '보장', 2: '보장', 3: '보장', 4: '보장' },
+      n: '연 5,000만원 · 자기부담 30%' },
+    { l: '통원 자기부담 최소금액',
+      v: { 1: '없음~2만원 (상품별)', 2: '1~2만원', 3: '2만원', 4: '3만원' },
+      n: '5만원 (비중증 기준)' },
+    { l: '급여 통원 자기부담',
+      v: { 1: '0~20% (상품별)', 2: '20%', 3: '20%', 4: 'Max[20%, 1·2만원]' },
+      n: 'Max[건보 본인부담률, 20%, 1·2만원]' },
+    { l: '임신·출산·발달장애 급여',
+      v: { 1: '상품별', 2: '상품별', 3: '상품별', 4: '대개 보장 없음' },
+      n: '신규 보장' },
+    { l: '재가입 주기',
+      v: { 1: '재가입 조항 없는 계약이 다수', 2: '15년 (초기 계약은 조항 없음)', 3: '15년', 4: '5년 (2026.7월부터 순차 재가입)' },
+      n: '5년' },
+    { l: '중증 입원 자기부담 상한',
+      v: { 1: '없음', 2: '없음', 3: '없음', 4: '없음' },
+      n: '상급·종합병원 입원 연 500만원' }
+  ];
+
+  function wonKo(n) {
+    const v = Math.round(Math.abs(n) / 1000) * 1000;
+    if (v === 0) return '0원';
+    const man = Math.floor(v / 10000);
+    const cheon = Math.floor((v % 10000) / 1000);
+    let s = '';
+    if (man) s += man + '만';
+    if (cheon) s += (man ? ' ' : '') + cheon + '천';
+    return s + '원';
+  }
+
+  function slRun() {
+    const genEl = $('input[name="slGen"]:checked');
+    const premEl = $('#slPrem');
+    const freqEl = $('input[name="slFreq"]:checked');
+    if (!genEl) {
+      toast('현재 가입한 실손 세대를 먼저 선택해 주세요.');
+      $('#slGens').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    const prem = Number(String(premEl.value || '').replace(/[^\d]/g, ''));
+    if (!prem || prem < 1000) {
+      toast('월 실손 보험료를 입력해 주세요. 구간 버튼을 눌러도 됩니다.');
+      premEl.focus({ preventScroll: true });
+      premEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    state.sl = { gen: Number(genEl.value), prem, freq: freqEl ? freqEl.value : 'low' };
+    slRender();
+    const res = $('#slResult');
+    res.hidden = false;
+    $('#slForm').hidden = true;
+    res.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function slRender() {
+    const { gen, prem, freq } = state.sl;
+    const g = SL_GEN[gen] || SL_GEN[1];
+    const f = SL_FREQ[freq] || SL_FREQ.low;
+
+    const annual = prem * 12;
+    const mlo = prem * g.factor[0];
+    const mhi = prem * g.factor[1];
+    const midM = (mlo + mhi) / 2;
+    const lo = mlo * 12;
+    const hi = mhi * 12;
+    const mid = midM * 12;
+    const disc = (gen === 1 || gen === 2) ? mid / 2 : null;
+    const oldSelf = f.spend * g.self;
+    const newSelf = f.spend * (f.excl + (1 - f.excl) * 0.5);
+    const oldTotal = annual + oldSelf;
+    const newTotal = mid + newSelf;
+    const newTotalD = disc == null ? null : disc + newSelf;
+    const save = oldTotal - newTotal;
+    const saveD = newTotalD == null ? null : oldTotal - newTotalD;
+    const maxTotal = Math.max(oldTotal, newTotal);
+    const bar = (v) => Math.max(6, Math.round((v / maxTotal) * 100));
+
+    /* ---------------- 결론 ---------------- */
+    let vcls, vtitle, vdesc;
+    if (save >= 300000) {
+      vcls = 'good';
+      vtitle = '지금 조건이라면 전환 쪽이 유리할 수 있습니다';
+      vdesc = `연간 보험료가 약 <b>${wonKo(annual - mid)}</b> 줄고, 비급여 본인부담은 약 <b>${wonKo(newSelf - oldSelf)}</b> 늘어납니다. 두 가지를 합치면 연 약 <b>${wonKo(save)}</b>이 남습니다. 중증(암·뇌·심장) 비급여 보장은 그대로 두고 가벼운 비급여의 자기부담만 키운 구조라, 병원 이용이 적은 편이면 검토해 볼 만합니다.`;
+    } else if (save >= 0) {
+      vcls = 'warn';
+      vtitle = save >= 100000
+        ? '이득이 크지 않습니다 — 숫자를 한 번 더 확인하세요'
+        : '절감 폭이 작습니다 — 보장 축소만큼 이득인지 보세요';
+      vdesc = `보험료로 약 <b>${wonKo(annual - mid)}</b>을 아끼지만 비급여 본인부담이 약 <b>${wonKo(newSelf - oldSelf)}</b> 늘어, 합치면 연 약 <b>${wonKo(save)}</b> 남는 정도입니다. 큰 차이가 아니니 최근 2~3년 보험금 수령 내역과 앞으로 예정된 치료를 확인한 뒤 정하세요.`;
+    } else {
+      vcls = 'bad';
+      vtitle = '지금은 유지 쪽이 나을 수 있습니다';
+      vdesc = `보험료로 약 <b>${wonKo(annual - mid)}</b>을 아끼지만 비급여 본인부담이 약 <b>${wonKo(newSelf - oldSelf)}</b> 늘어, 합치면 연 약 <b>${wonKo(-save)}</b> 더 나갑니다. 도수·주사치료를 줄일 계획이 아니라면 지금은 유지가 낫습니다.` +
+        (gen === 1 || gen === 2 ? ' 기존 계약을 유지하면서 보험료를 낮추는 선택형 할인 특약도 함께 비교해 보세요.' : '');
+    }
+    if (disc != null) {
+      vdesc += saveD >= 0
+        ? ` 계약전환 할인 대상(2013.3 이전·재가입 조항 없음)이라면 3년 동안은 연 약 <b>${wonKo(saveD)}</b>이 절감됩니다. 3년 뒤 정상 보험료로 돌아오면 위 계산과 같아집니다.`
+        : ` 계약전환 할인 대상(2013.3 이전·재가입 조항 없음)이라도 3년 동안 연 약 <b>${wonKo(-saveD)}</b>을 더 부담합니다. 3년 뒤에는 차이가 더 커집니다.`;
+    }
+
+    const genNote = {
+      1: '1세대는 재가입 조항이 없는 계약이 많아, 전환하지 않으면 지금 조건을 계속 유지할 수 있습니다. 다만 보험료는 해마다 올라갑니다(2026년 실손보험료 평균 7.8% 인상).',
+      2: '초기 2세대(2013년 3월 이전·재가입 조항 없음)는 계약전환 할인 대상입니다. 신청 기간은 2026년 11월 23일 ~ 2027년 5월 22일입니다.',
+      3: '3세대는 재가입 주기 15년입니다. 재가입 시점이 다가오면 그때 판매 중인 상품으로 바뀌므로, 그 전까지는 지금 조건이 유지됩니다.',
+      4: '4세대는 재가입 주기 5년이라 지금 유지해도 재가입 때 5세대로 바뀝니다. 보험사 재가입 안내문의 유예기간을 꼭 확인하세요.'
+    }[gen];
+
+    /* ---------------- 주의 · 분쟁 포인트 ---------------- */
+    const warns = [];
+    warns.push({ t: '한 번 넘어가면 되돌리기 어렵습니다', hot: true,
+      d: '전환 청약 후 3개월 안이면 그사이 보험금 지급사유가 생겨도 철회할 수 있고, 지급사유가 없으면 6개월까지 철회됩니다. 다만 철회는 계약자별 1회뿐이고, 철회한 뒤 다시 5세대로 가려면 심사를 거쳐야 합니다. 3개월·6개월 되는 날을 달력에 적어 두세요.' });
+    if (freq === 'high') {
+      warns.push({ t: '지금 조건에서는 총지출이 늘어납니다', hot: true,
+        d: '도수치료 회당 15만원을 10회 받으면 150만원입니다. 4세대는 45만원만 내고 나머지를 돌려받지만, 5세대는 보장 대상이 아니라 150만원 전부 본인 부담입니다. 보험료 절감액보다 이 증가분이 커지면 전환이 손해입니다.' });
+    } else {
+      warns.push({ t: '비급여를 쓰기 시작하면 계산이 뒤집힙니다', hot: false,
+        d: '도수치료·체외충격파·비급여 주사는 5세대에서 아예 보장되지 않습니다. 지금은 이용이 적어도 앞으로 치료가 예정돼 있다면(허리·어깨·무릎 등) 그 비용은 전부 본인 몫이 됩니다.' });
+    }
+    warns.push({ t: '비급여를 많이 쓰면 다음 해 특약 보험료가 할증됩니다', hot: false,
+      d: '직전 1년 비급여 보험금이 300만원 이상이면 다음 1년 특약2 보험료가 최대 300%까지 오릅니다(4세대 비급여 특약도 같은 기준). 반대로 2년간 비급여 보험금이 없으면 다음 1년 보험료 10%를 할인받습니다.' });
+    if (gen === 1 || gen === 2) {
+      warns.push({ t: '3년 반값 할인은 영구가 아닙니다', hot: false,
+        d: '계약전환 할인은 2026년 11월 23일~2027년 5월 22일 신청분에 한해 전환 후 3년간 5세대 보험료의 50%를 깎아 줍니다. 3년이 지나면 정상 보험료에 연령 상승분까지 더해집니다.' });
+      warns.push({ t: '선택형 할인 특약은 되돌릴 수 없습니다', hot: false,
+        d: '기존 계약을 유지한 채 ① 도수·체외충격파·비급여 주사 면책 ② 비급여 MRI·MRA 면책 ③ 자기부담률 20% 적용 중 원하는 것만 골라 보험료를 낮출 수 있습니다(전부 선택 시 60대 여성 기준 1세대 37%·2세대 27% 경감). 다만 청약 철회·해지는 1회로 제한되고, 해지 뒤에는 다시 가입할 수 없습니다.' });
+    }
+    if (gen === 4) {
+      warns.push({ t: '4세대는 유지해도 5년 뒤 5세대로 넘어갑니다', hot: true,
+        d: '4세대는 재가입 주기 5년이라 2026년 7월부터 순차적으로 재가입 안내가 나가고 있습니다. 재가입하면 5세대 상품으로 바뀌고, 유예기간을 넘겨 계약이 끝나면 신규 심사를 받아야 해 병력에 따라 가입이 거절될 수 있습니다. 전환 시점을 놓치는 것이 더 위험할 수 있습니다.' });
+    }
+    warns.push({ t: '중증·비중증 경계에 걸리는 치료가 있습니다', hot: false,
+      d: '5세대는 건강보험 산정특례 대상(암·뇌혈관·심장·희귀난치)만 중증으로 봅니다. 골절·외상 같은 급성기 비급여 치료가 비중증으로 분류되면 보장이 50%·연 1,000만원으로 줄어듭니다. 운동·사고로 다칠 일이 잦다면 이 경계를 꼭 확인하세요.' });
+    warns.push({ t: '부당승환·끼워팔기 권유에 주의하세요', hot: false,
+      d: '전환 신청 전 6개월 안이나 할인 기간 중에 실손 외 보장(암·수술비 등)을 해지하면 전환 할인을 받지 못합니다. 모집인의 아웃바운드 전화 권유는 금지되어 있고 숙려기간 2영업일이 주어집니다. 보장 축소를 이유로 한 추가 상품 가입 권유는 그 자리에서 거절하셔도 됩니다.' });
+    warns.push({ t: '표시된 보험료는 평균값 기준 추정입니다', hot: false,
+      d: '같은 세대라도 나이·성별·회사·가입 시점에 따라 보험료가 크게 다릅니다. 5세대도 주계약만, 주계약+특약1, 주계약+특약1+특약2 중 무엇을 고르느냐에 따라 달라지며, 특약1만 더하면 4세대의 절반 수준까지 내려갑니다.' });
+
+    const warnHtml = warns.map((w) => `<li><b>${esc(w.t)}${w.hot ? '<em>중요</em>' : ''}</b>${esc(w.d)}</li>`).join('');
+
+    /* ---------------- 상담 배너 ---------------- */
+    const lead = (state.banner && state.banner[0]) || null;
+    const leadBtns = lead ? contactBtns(lead, 'sl-cb') : '';
+    const hours = (state.settings && state.settings.hours) || '평일 09:30 – 18:00';
+    const ctaHtml = `
+      <div class="sl-cta">
+        <div class="cl">
+          <span class="sl-tag">CONSULT · 지점 설계사 5인</span>
+          <b>이 결과, 지사장·팀장에게 그대로 물어보세요</b>
+          <p>입력값은 저장되지 않습니다. 화면에 보이는 조건만 말씀하셔도 됩니다. 오픈채팅·전화·문자로 바로 답합니다.</p>
+        </div>
+        <div class="acts">
+          <button type="button" class="sl-qbtn" id="slAskAll">5인 상담 연결
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+          ${leadBtns ? `<div class="sl-cbrow">${leadBtns}</div>` : ''}
+        </div>
+      </div>
+      ${lead ? `<div class="sl-ctanote">${esc(lead.name)} ${lead.role === 'branch_manager' ? '(지사장)' : ''} · ${esc(hours)}</div>` : ''}`;
+
+    const rowsHtml = SL_ROWS.map((r) => `<tr><td>${esc(r.l)}</td><td data-th="${esc(g.name)} 유지">${esc(r.v[gen] || '-')}</td><td class="n" data-th="5세대 전환">${esc(r.n)}</td></tr>`).join('');
+
+    $('#slResult').innerHTML = `
+      <div class="qc-head">
+        <span class="qc-no">STEP 02</span>
+        <h3>${esc(g.name)} 유지 vs 5세대 전환</h3>
+        <p>월 <b>${num(prem)}원</b> · 비급여 <b>${esc(f.name)}</b> 기준입니다. 결과는 참고용이며 보험사 상담으로 확인해 주세요.</p>
+      </div>
+
+      <div class="sl-kpis">
+        <div class="sl-kpi">
+          <span>지금 내는 월 보험료</span>
+          <b>${num(prem)}원</b>
+          <s>${esc(g.name)} · 연 ${num(annual)}원</s>
+        </div>
+        <div class="sl-kpi">
+          <span>5세대 예상 월 보험료</span>
+          <b>약 ${wonKo(mlo)}~${wonKo(mhi)}</b>
+          <s>${esc(g.name)} 대비 약 ${Math.round((1 - midM / prem) * 100)}% 낮은 수준${disc != null ? ' · 할인 적용 시 월 약 ' + wonKo(disc / 12) : ''}</s>
+        </div>
+        <div class="sl-kpi hl${save < 0 ? ' up' : ''}">
+          <span>연간 총부담 차이 (추정)</span>
+          <b>약 ${wonKo(Math.abs(save))} ${save >= 0 ? '절감' : '증가'}</b>
+          <s>보험료 + 비급여 본인부담 · 할인 전 기준</s>
+        </div>
+      </div>
+
+      <div class="sl-barhint">연간 보험료 + 비급여 본인부담(추정) — 짧을수록 부담이 적습니다</div>
+      <div class="sl-bars">
+        <div class="sl-bar"><span class="k">${esc(g.name)} 유지</span><span class="t"><i style="width:${bar(oldTotal)}%"></i></span><b>${wonKo(oldTotal)}</b></div>
+        <div class="sl-bar new"><span class="k">5세대 전환</span><span class="t"><i style="width:${bar(newTotal)}%"></i></span><b>${wonKo(newTotal)}</b></div>
+      </div>
+
+      <div class="sl-tblwrap">
+        <table class="sl-tbl">
+          <thead><tr><th>비교 항목</th><th>${esc(g.name)} 유지</th><th>5세대 전환</th></tr></thead>
+          <tbody>
+            <tr><td>월 보험료 (추정)</td><td class="money" data-th="${esc(g.name)} 유지">${num(prem)}원</td><td class="n" data-th="5세대 전환">약 ${wonKo(mlo)} ~ ${wonKo(mhi)}</td></tr>
+            <tr><td>연 보험료 (추정)</td><td class="money" data-th="${esc(g.name)} 유지">${num(annual)}원</td><td class="n" data-th="5세대 전환">약 ${wonKo(lo * 12)} ~ ${wonKo(hi * 12)}</td></tr>
+            ${rowsHtml}
+          </tbody>
+        </table>
+      </div>
+      <p class="sl-note">5세대 보험료는 주계약(급여)+특약1(중증)+특약2(비중증)을 모두 가입한 기준입니다. 특약1만 더하면 4세대의 절반 수준까지 내려갑니다. 5세대 수치는 2026년 5월 6일 출시 기준 공개 자료(금융위원회·금융감독원·손해보험협회)를 정리한 것이고, 연간 비급여 진료비는 '${esc(f.name)}' 기준 ${wonKo(f.spend)}으로 가정해 그중 ${Math.round(f.excl * 100)}%를 도수·체외충격파·비급여 주사로 보았습니다. 보험연구원은 자기부담률 변화만 반영한 5세대의 1인당 지급보험금 감소를 월 약 1만원(연 12만원)으로 추정했습니다.</p>
+
+      <div class="sl-verdict ${vcls}">
+        <span class="sl-vtag">RESULT</span>
+        <b>${esc(vtitle)}</b>
+        <p>${vdesc}</p>
+        <p>${esc(genNote)}</p>
+      </div>
+
+      <div class="sl-warn">
+        <div class="bt"><i></i>전환 전 꼭 확인할 점 · 분쟁 포인트 ${warns.length}가지</div>
+        <ol>${warnHtml}</ol>
+      </div>
+
+      ${ctaHtml}
+
+      <div class="sl-foot">
+        <div class="sl-privacy">${I.lock}<span><b>입력값은 저장되지 않습니다.</b> 세대·보험료·이용 빈도는 서버·데이터베이스로 전송되지 않고 이 브라우저 안에서만 계산되며, 새로고침하면 사라집니다. 회원가입도 없습니다.</span></div>
+        <p class="sl-comp"><b>준법 안내 —</b> 본 비교기는 보험 관련 정보 제공을 목적으로 하는 참고용 도구이며, 특정 상품의 모집·권유·광고가 아닙니다. 전환을 권유하지 않으며, 표시된 보험료·자기부담금은 공개된 평균값을 이용한 추정치입니다. 실제 보험료와 보장 내용은 가입한 보험사·상품·가입 시점·나이에 따라 달라지고, 전환 가능 여부와 조건은 해당 보험사가 정합니다. 전환 여부는 본인의 의료 이용과 보험금 수령 내역을 확인한 뒤 보험사 상담을 통해 결정하시기 바랍니다. 게시된 내용의 무단 복제·배포를 금합니다.</p>
+        <p class="sl-src">근거 자료: 금융위원회 「5세대 실손보험 Q&A」(2026.5) · 금융위 보도자료(2026.11.19, 2026.11.23 계약전환·선택형 할인 시행) · 손해보험협회 4·5세대 실손 상품구조 비교 · 금융감독원 실손 재가입 가이드라인(2026.6).</p>
+        <div class="sl-again">
+          <button class="qc-back" type="button" id="slAgain">조건 바꿔 다시 계산</button>
+          <button class="qc-back" type="button" id="slProfiles">설계사 5인 카드 보기</button>
+        </div>
+      </div>`;
+
+    const ask = $('#slAskAll');
+    if (ask) ask.addEventListener('click', () => openConsultList());
+    const again = $('#slAgain');
+    if (again) again.addEventListener('click', () => {
+      $('#slResult').hidden = true;
+      $('#slForm').hidden = false;
+      $('#silson').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    const prof = $('#slProfiles');
+    if (prof) prof.addEventListener('click', () => {
+      showView('board');
+      $('#profiles').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  function bindSilson() {
+    const chips = $('#slChips');
+    const prem = $('#slPrem');
+    if (chips) chips.addEventListener('click', (e) => {
+      const b = e.target.closest('.sl-chip');
+      if (!b) return;
+      prem.value = b.dataset.v;
+      $$('.sl-chip', chips).forEach((x) => x.classList.toggle('on', x === b));
+      prem.focus({ preventScroll: true });
+    });
+    if (prem) {
+      prem.addEventListener('input', () => $$('.sl-chip').forEach((x) => x.classList.remove('on')));
+      prem.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); slRun(); }
+      });
+    }
+    const gens = $('#slGens');
+    if (gens) gens.addEventListener('change', (e) => {
+      if (!e.target.matches('input[name="slGen"]')) return;
+      $$('.qc-gen', gens).forEach((l) => l.classList.toggle('on', l.querySelector('input').checked));
+    });
+    const freq = $('#slFreq');
+    if (freq) freq.addEventListener('change', (e) => {
+      if (!e.target.matches('input[name="slFreq"]')) return;
+      $$('.qc-hist', freq).forEach((l) => l.classList.toggle('on', l.querySelector('input').checked));
+    });
+    const run = $('#slRun');
+    if (run) run.addEventListener('click', slRun);
+    // 기본 선택 표시
+    $$('input[name="slFreq"]').forEach((x) => x.closest('.qc-hist').classList.toggle('on', x.checked));
   }
 
   /* =================================================================
@@ -1451,6 +1763,11 @@
           $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
         }
+        if (key === 'silson') {
+          showView('silson');
+          $('#silson').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
         showView('board');
         state.category = key;
         renderAll();
@@ -1458,6 +1775,7 @@
       });
     });
     bindSelfCheck();
+    bindSilson();
   }
 
   /* ================================================================= */

@@ -634,6 +634,156 @@ img{max-width:100%;display:block;}
 .qc-flash .card{animation:qcpulse 1.1s ease-out 2;border-color:var(--gold);}
 
 /* =====================================================================
+   실손 유지 vs 5세대 전환 비교 (silson compare)
+   ===================================================================== */
+.sl{padding-top:24px;}
+.sl-wrap{margin-top:14px;background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:18px 20px 20px;}
+.sl-form[hidden],#slResult[hidden]{display:none;}
+.sl-block+.sl-block{margin-top:16px;}
+.sl-label{font-size:11px;font-weight:700;color:var(--navy);letter-spacing:-.2px;margin-bottom:8px;}
+.sl-label em{font-style:normal;font-size:8.5px;font-weight:700;letter-spacing:.4px;color:var(--gold-d);
+  border:1px solid #E2D5BA;background:#FBF6EA;border-radius:8px;padding:1px 6px;margin-left:5px;vertical-align:1px;}
+.sl-gens{grid-template-columns:repeat(4,minmax(0,1fr));}
+.sl-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px;}
+.sl-chip{height:28px;padding:0 12px;border:1px solid #DDD2BC;border-radius:14px;background:#fff;
+  font-size:10.5px;font-weight:600;color:var(--body);letter-spacing:-.15px;transition:.13s;}
+.sl-chip:hover{border-color:#D9C79D;background:#FDFBF4;}
+.sl-chip.on{background:var(--navy);border-color:var(--navy);color:#F2E7CE;}
+.sl-prem{display:flex;align-items:center;gap:8px;max-width:330px;}
+.sl-prem input{flex:1;min-width:0;width:100%;border:1px solid #DED3BF;border-radius:3px;background:#fff;padding:9px 11px;
+  font-size:13.5px;font-weight:700;color:var(--navy);text-align:right;letter-spacing:-.2px;appearance:textfield;-moz-appearance:textfield;}
+.sl-prem input::-webkit-outer-spin-button,.sl-prem input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+.sl-prem input:focus{outline:0;border-color:var(--gold);box-shadow:0 0 0 3px rgba(194,164,105,.16);}
+.sl-prem input::placeholder{font-weight:500;color:#AEB7C0;}
+.sl-prem span{font-size:10.5px;color:var(--muted);flex:none;white-space:nowrap;}
+.sl-help{margin-top:5px;font-size:9.5px;line-height:1.6;color:var(--faint);letter-spacing:-.1px;}
+
+/* 결과 상단 */
+.sl-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0 10px;}
+.sl-kpi{border:1px solid var(--line2);background:#FDFBF4;border-radius:4px;padding:11px 13px;min-width:0;}
+.sl-kpi span{display:block;font-size:9.5px;color:var(--faint);letter-spacing:-.1px;}
+.sl-kpi b{display:block;margin-top:4px;font-size:16px;font-weight:700;color:var(--navy);letter-spacing:-.6px;line-height:1.3;}
+.sl-kpi s{display:block;text-decoration:none;margin-top:4px;font-size:9px;color:var(--muted);line-height:1.5;letter-spacing:-.05px;}
+.sl-kpi.hl{background:radial-gradient(130% 200% at 92% -50%, rgba(194,164,105,.24), rgba(194,164,105,0) 62%), linear-gradient(150deg,#12293E,#0B2035);border-color:#2B4661;}
+.sl-kpi.hl span{color:#9FB2C3;}
+.sl-kpi.hl b{color:#F2E7CE;}
+.sl-kpi.hl s{color:#B79F6F;}
+.sl-kpi.hl.up b{color:#F0C9BE;}
+
+/* 막대 비교 */
+.sl-barhint{font-size:9px;color:var(--faint);letter-spacing:-.05px;margin-bottom:6px;}
+.sl-bars{display:flex;flex-direction:column;gap:7px;margin-bottom:16px;}
+.sl-bar{display:grid;grid-template-columns:118px minmax(0,1fr) 96px;align-items:center;gap:10px;font-size:10.5px;color:var(--body);}
+.sl-bar .k{color:var(--muted);letter-spacing:-.15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.sl-bar .t{height:10px;border-radius:5px;background:#EFE9DC;overflow:hidden;}
+.sl-bar .t i{display:block;height:100%;border-radius:5px;background:linear-gradient(90deg,#D3B781,#B99A5D);}
+.sl-bar.new .t i{background:linear-gradient(90deg,#3C6281,#14314B);}
+.sl-bar b{text-align:right;font-size:11px;color:var(--navy);font-weight:700;letter-spacing:-.3px;line-height:1.2;}
+
+/* 비교표 */
+.sl-tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:4px;background:#fff;}
+.sl-tbl{width:100%;border-collapse:collapse;min-width:580px;font-size:10.5px;}
+.sl-tbl th{background:#F4EFE3;color:var(--navy);font-size:10px;font-weight:700;text-align:left;
+  padding:9px 11px;border-bottom:1px solid var(--line);white-space:nowrap;letter-spacing:-.1px;}
+.sl-tbl th:last-child{color:var(--gold-d);}
+.sl-tbl td{padding:8px 11px;border-bottom:1px solid var(--line2);color:var(--body);line-height:1.55;letter-spacing:-.1px;vertical-align:top;}
+.sl-tbl tr:last-child td{border-bottom:0;}
+.sl-tbl td:first-child{font-weight:600;color:var(--ink);background:#FDFBF4;white-space:nowrap;}
+.sl-tbl td.n{color:var(--navy);font-weight:600;background:#FBF6EA;}
+.sl-tbl td.money{font-weight:700;color:var(--navy);white-space:nowrap;}
+.sl-note{margin-top:6px;font-size:9px;line-height:1.65;color:var(--faint);letter-spacing:-.05px;}
+
+/* 결론 */
+.sl-verdict{margin-top:14px;border:1px solid #EBDFC4;border-left:3px solid var(--gold);background:#FBF6EA;
+  border-radius:4px;padding:12px 14px;}
+.sl-verdict.good{border-color:#DCE5D6;border-left-color:#3F6B4A;background:#F4F7F1;}
+.sl-verdict.warn{border-color:#EBDFC4;border-left-color:var(--gold);background:#FBF6EA;}
+.sl-verdict.bad{border-color:#EEDBD6;border-left-color:#9E3B31;background:#FCF5F3;}
+.sl-vtag{display:inline-block;font-size:8.5px;font-weight:700;letter-spacing:1.8px;color:var(--gold-d);margin-bottom:5px;}
+.sl-verdict.good .sl-vtag{color:#3F6B4A;}
+.sl-verdict.bad .sl-vtag{color:#9E3B31;}
+.sl-verdict b{display:block;font-family:var(--serif);font-weight:400;font-size:15.5px;line-height:1.45;
+  letter-spacing:-.55px;color:var(--navy);}
+.sl-verdict p{margin-top:6px;font-size:11px;line-height:1.8;color:var(--body);letter-spacing:-.15px;}
+.sl-verdict p b{display:inline;font-family:var(--sans);font-weight:700;font-size:11px;}
+
+/* 주의 · 분쟁 포인트 */
+.sl-warn{margin-top:14px;border:1px solid #EEDBD6;border-radius:4px;background:#FDF8F6;padding:13px 15px 14px;}
+.sl-warn .bt{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:700;color:#9E3B31;letter-spacing:-.2px;margin-bottom:10px;}
+.sl-warn .bt i{width:6px;height:6px;border-radius:50%;background:#C0604F;flex:none;}
+.sl-warn ol{list-style:none;counter-reset:slw;display:flex;flex-direction:column;gap:9px;}
+.sl-warn li{counter-increment:slw;position:relative;padding-left:21px;font-size:10.5px;line-height:1.7;
+  color:var(--body);letter-spacing:-.12px;}
+.sl-warn li:before{content:counter(slw);position:absolute;left:0;top:1px;width:15px;height:15px;border-radius:50%;
+  background:#B45A48;color:#fff;font-size:8.5px;font-weight:700;
+  display:flex;align-items:center;justify-content:center;line-height:1;}
+.sl-warn li b{display:block;font-size:11px;font-weight:700;color:var(--navy);letter-spacing:-.25px;margin-bottom:2px;}
+.sl-warn li b em{font-style:normal;font-size:8.5px;font-weight:700;color:#9E3B31;background:#F7E4DF;
+  border-radius:7px;padding:1px 5px;margin-left:4px;}
+
+/* 상담 배너 */
+.sl-cta{margin-top:14px;padding:15px 16px;border-radius:5px;border:1px solid #24415B;
+  background:radial-gradient(120% 200% at 94% -50%, rgba(194,164,105,.22), rgba(194,164,105,0) 60%), linear-gradient(100deg,#0C2238,#14314B);
+  display:flex;align-items:center;gap:16px;flex-wrap:wrap;}
+.sl-cta .cl{flex:1;min-width:240px;}
+.sl-cta .sl-tag{display:block;font-size:8.5px;font-weight:700;letter-spacing:2px;color:var(--gold-l);margin-bottom:5px;}
+.sl-cta .cl b{display:block;font-family:var(--serif);font-weight:400;font-size:15px;letter-spacing:-.5px;color:#FBF7EE;}
+.sl-cta .cl p{margin-top:5px;font-size:10.5px;line-height:1.65;color:#9FB2C3;letter-spacing:-.1px;}
+.sl-cta .acts{flex:none;width:216px;display:flex;flex-direction:column;gap:5px;}
+.sl-qbtn{display:flex;align-items:center;justify-content:center;gap:5px;height:36px;border-radius:3px;
+  background:linear-gradient(180deg,#CBAE76,#B99A5D);color:#20180A;font-size:11.5px;font-weight:700;letter-spacing:-.2px;}
+.sl-qbtn:hover{filter:brightness(1.04);}
+.sl-qbtn svg{width:11px;height:11px;stroke:#20180A;stroke-width:2;fill:none;}
+.sl-cbrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;}
+.sl-cb{display:flex;align-items:center;justify-content:center;gap:4px;height:29px;border-radius:3px;
+  border:1px solid rgba(194,164,105,.45);color:#E4D5B4;font-size:10px;font-weight:600;letter-spacing:-.3px;}
+.sl-cb svg{width:10px;height:10px;stroke:#D6BE8C;stroke-width:1.7;fill:none;}
+.sl-cb:hover{background:rgba(255,255,255,.08);}
+.sl-cb.fill{background:linear-gradient(180deg,#CBAE76,#B99A5D);border-color:transparent;color:#20180A;}
+.sl-cb.fill svg{stroke:#20180A;}
+.sl-ctanote{margin-top:7px;font-size:9px;line-height:1.6;color:#8CA0B1;letter-spacing:-.05px;text-align:right;}
+
+.sl-foot{margin-top:12px;padding-top:12px;border-top:1px solid var(--line2);}
+.sl-privacy{display:flex;gap:8px;align-items:flex-start;font-size:10px;line-height:1.7;color:var(--muted);letter-spacing:-.1px;}
+.sl-privacy svg{width:12px;height:12px;stroke:var(--gold-d);stroke-width:1.9;fill:none;flex:none;margin-top:2px;}
+.sl-privacy b{color:var(--navy);font-weight:600;}
+.sl-comp{margin-top:9px;font-size:9.5px;line-height:1.75;color:var(--muted);letter-spacing:-.08px;text-align:justify;}
+.sl-comp b{color:var(--navy);font-weight:600;}
+.sl-src{margin-top:6px;font-size:8.5px;line-height:1.6;color:var(--faint);letter-spacing:-.02px;}
+.sl-again{display:flex;gap:7px;margin-top:11px;flex-wrap:wrap;}
+.sl-again .qc-back{height:34px;}
+
+@media (max-width:980px){
+  .sl-gens{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@media (max-width:760px){
+  .sl-wrap{padding:15px 14px 16px;}
+  .sl-kpis{grid-template-columns:1fr;gap:8px;}
+  .sl-kpi b{font-size:15px;}
+  .sl-bar{grid-template-columns:88px minmax(0,1fr) 82px;font-size:10px;gap:8px;}
+  .sl-cta .acts{width:100%;}
+}
+@media (max-width:640px){
+  /* 비교표를 카드형으로 바꿔 가로 스크롤 없이 한눈에 보이게 */
+  .sl-tblwrap{overflow:visible;border:0;background:transparent;}
+  .sl-tbl{min-width:0;display:block;}
+  .sl-tbl thead{display:none;}
+  .sl-tbl tbody{display:flex;flex-direction:column;gap:7px;}
+  .sl-tbl tr{display:block;border:1px solid var(--line);border-radius:4px;background:#fff;padding:9px 11px 10px;}
+  .sl-tbl td{display:block;border:0;padding:0;background:transparent !important;white-space:normal;}
+  .sl-tbl td:first-child{font-size:10.5px;color:var(--navy);border-bottom:1px solid var(--line2);padding-bottom:5px;margin-bottom:6px;}
+  .sl-tbl td:nth-child(2){margin-bottom:5px;}
+  .sl-tbl td.money,.sl-tbl td.n{font-size:11px;}
+  .sl-tbl td.money:before,.sl-tbl td.n:before{content:attr(data-th);display:block;font-size:8.5px;font-weight:700;
+    letter-spacing:.4px;color:var(--gold-d);margin-bottom:1px;}
+}
+@media (max-width:560px){
+  .sl-gens{grid-template-columns:1fr;}
+  .sl-prem{max-width:100%;}
+  .sl-warn{padding:12px 12px 13px;}
+}
+
+/* =====================================================================
    반응형
    ===================================================================== */
 @media (max-width:1080px){
