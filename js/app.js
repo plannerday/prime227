@@ -1014,7 +1014,7 @@
           <thead><tr><th>비교 항목</th><th>${esc(g.name)} 유지</th><th>5세대 전환</th></tr></thead>
           <tbody>
             <tr><td>월 보험료 (추정)</td><td class="money" data-th="${esc(g.name)} 유지">${num(prem)}원</td><td class="n" data-th="5세대 전환">약 ${wonKo(mlo)} ~ ${wonKo(mhi)}</td></tr>
-            <tr><td>연 보험료 (추정)</td><td class="money" data-th="${esc(g.name)} 유지">${num(annual)}원</td><td class="n" data-th="5세대 전환">약 ${wonKo(lo * 12)} ~ ${wonKo(hi * 12)}</td></tr>
+            <tr><td>연 보험료 (추정)</td><td class="money" data-th="${esc(g.name)} 유지">${num(annual)}원</td><td class="n" data-th="5세대 전환">약 ${wonKo(lo)} ~ ${wonKo(hi)}</td></tr>
             ${rowsHtml}
           </tbody>
         </table>
