@@ -65,9 +65,10 @@
     q: '',
     sort: 'recent',
     session: null,
-    view: 'board',    // 'board' | 'selfcheck' | 'silson'
+    view: 'board',    // 'board' | 'selfcheck' | 'silson' | 'dispute'
     qcStep: 1,
-    sl: { gen: 0, prem: 0, freq: 'low' }
+    sl: { gen: 0, prem: 0, freq: 'low' },
+    dq: { cat: '전체', q: '', open: null }
   };
 
   /* ------------------------------------------------------------- 토스트 */
@@ -177,6 +178,7 @@
     await reloadData();
     renderAuth();
     renderStaff();
+    renderDqCta();
     renderTexts();
     bindStatic();
     DB.onAuth(async (sess) => {
@@ -184,6 +186,7 @@
       renderAuth();
       await reloadData();
       renderStaff();
+      renderDqCta();
       renderTexts();
     });
   }
@@ -378,7 +381,7 @@
     // 상단 메뉴 활성 표시 동기화
     $$('.nav button').forEach((b) => {
       const k = b.dataset.nav;
-      if (k === 'selfcheck' || k === 'silson') { b.classList.toggle('on', state.view === k); return; }
+      if (k === 'selfcheck' || k === 'silson' || k === 'dispute') { b.classList.toggle('on', state.view === k); return; }
       const active = state.view === 'board' && ((k === state.category) || (k === 'all' && state.category === 'all'));
       b.classList.toggle('on', active);
     });
@@ -598,14 +601,16 @@
     state.view = name;
     const isQC = name === 'selfcheck';
     const isSL = name === 'silson';
-    const board = $('#board'), sc = $('#selfcheck'), teaser = $('#qcTeaser'), sl = $('#silson');
-    if (board) board.hidden = isQC || isSL;
+    const isDQ = name === 'dispute';
+    const board = $('#board'), sc = $('#selfcheck'), teaser = $('#qcTeaser'), sl = $('#silson'), dq = $('#dispute');
+    if (board) board.hidden = isQC || isSL || isDQ;
     if (sc) sc.hidden = !isQC;
-    if (teaser) teaser.hidden = isQC || isSL;
+    if (teaser) teaser.hidden = isQC || isSL || isDQ;
     if (sl) sl.hidden = !isSL;
+    if (dq) dq.hidden = !isDQ;
     $$('.nav button').forEach((b) => {
       const k = b.dataset.nav;
-      if (k === 'selfcheck' || k === 'silson') { b.classList.toggle('on', k === name); return; }
+      if (k === 'selfcheck' || k === 'silson' || k === 'dispute') { b.classList.toggle('on', k === name); return; }
       b.classList.toggle('on', name === 'board' && (k === state.category || (k === 'all' && state.category === 'all')));
     });
   }
@@ -1090,6 +1095,182 @@
     if (run) run.addEventListener('click', slRun);
     // 기본 선택 표시
     $$('input[name="slFreq"]').forEach((x) => x.closest('.qc-hist').classList.toggle('on', x.checked));
+  }
+
+  /* =================================================================
+     보험 분쟁 Q&A
+     · 카드는 최초 1회만 그리고, 필터·검색은 hidden 토글로 처리해
+       아코디언 열림 상태가 유지됩니다.
+     ================================================================= */
+  const DQ_ALL = '전체';
+  const dqCases = () => (window.DISPUTE_CASES || []);
+  const dqCats = () => [DQ_ALL].concat(window.DISPUTE_CATS || []);
+
+  function dqHay(c) {
+    const parts = [c.q, c.sub, c.cat].concat(c.codes || []);
+    [c.a1, c.a2, c.a3].forEach((s) => {
+      if (!s) return;
+      if (s.lead) parts.push(s.lead);
+      (s.rows || []).forEach((r) => parts.push(r[0] || '', r[1] || ''));
+    });
+    return parts.join(' ').toLowerCase();
+  }
+
+  function dqSection(no, title, sec, cls) {
+    if (!sec) return '';
+    const lead = sec.lead ? `<p class="dq-lead">${esc(sec.lead)}</p>` : '';
+    const rows = (sec.rows || []).map((r) =>
+      `<li>${r[0] ? `<b>${esc(r[0])}</b>` : ''}${esc(r[1] || '')}</li>`).join('');
+    return `<div class="dq-sec ${cls || ''}">
+      <div class="bt"><i>${no}</i>${title}</div>${lead}<ul>${rows}</ul>
+    </div>`;
+  }
+
+  function renderDq() {
+    const list = $('#dqList');
+    if (!list) return;
+    const rows = dqCases();
+    list.innerHTML = rows.map((c) => `
+      <article class="dq-card" data-case="${esc(c.id)}" data-cat="${esc(c.cat)}" data-hay="${esc(dqHay(c))}">
+        <button class="dq-q" type="button" aria-expanded="false" aria-controls="${esc(c.id)}-p">
+          <span class="dq-tag">${esc(c.cat)}</span>
+          <span class="dq-text"><b>Q. ${esc(c.q)}</b><em>${esc(c.sub || '')}</em></span>
+          <span class="dq-codes">${(c.codes || []).map((x) => `<i>${esc(x)}</i>`).join('')}</span>
+          <span class="dq-x" aria-hidden="true"></span>
+        </button>
+        <div class="dq-p" id="${esc(c.id)}-p" hidden>
+          ${dqSection(1, '핵심 쟁점 &amp; 약관 기준', c.a1)}
+          ${dqSection(2, '금감원 분쟁조정 · 판례 흐름', c.a2)}
+          ${dqSection(3, '설계사 · 고객 체크포인트', c.a3, 'dq-check')}
+        </div>
+      </article>`).join('');
+    $('#dqCnt').textContent = `${rows.length}건`;
+    renderDqCats();
+    applyDq();
+  }
+
+  function renderDqCats() {
+    const box = $('#dqCats');
+    if (!box) return;
+    const rows = dqCases();
+    box.innerHTML = dqCats().map((cat) => {
+      const n = cat === DQ_ALL ? rows.length : rows.filter((c) => c.cat === cat).length;
+      const on = state.dq.cat === cat;
+      return `<button type="button" class="dq-cat ${on ? 'on' : ''}" role="tab" aria-selected="${on}" data-dq-cat="${esc(cat)}">${esc(cat)} <em>${n}</em></button>`;
+    }).join('');
+  }
+
+  function setDqCard(card, on) {
+    if (!card) return;
+    card.classList.toggle('on', on);
+    const btn = $('.dq-q', card);
+    const panel = $('.dq-p', card);
+    if (btn) btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (panel) panel.hidden = !on;
+    if (on) state.dq.open = card.dataset.case;
+    else if (state.dq.open === card.dataset.case) state.dq.open = null;
+  }
+
+  function toggleDqCard(card) {
+    const wasOpen = card.classList.contains('on');
+    $$('.dq-card.on', $('#dqList')).forEach((el) => { if (el !== card) setDqCard(el, false); });
+    setDqCard(card, !wasOpen);
+  }
+
+  function applyDq() {
+    const { cat, q } = state.dq;
+    const needle = q.trim().toLowerCase();
+    let shown = 0;
+    $$('.dq-card', $('#dqList')).forEach((card) => {
+      const okCat = cat === DQ_ALL || card.dataset.cat === cat;
+      const okQ = !needle || (card.dataset.hay || '').indexOf(needle) >= 0;
+      const on = okCat && okQ;
+      card.hidden = !on;
+      if (on) shown += 1;
+      else if (card.classList.contains('on')) setDqCard(card, false);
+    });
+    const empty = $('#dqEmpty');
+    if (empty) empty.hidden = shown > 0;
+    $$('.dq-cat', $('#dqCats')).forEach((b) => {
+      const on = b.dataset.dqCat === cat;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const meta = $('#dqMeta');
+    if (meta) {
+      const bits = [];
+      if (needle) bits.push(`‘${esc(q.trim())}’ 검색`);
+      if (cat !== DQ_ALL) bits.push(esc(cat));
+      const hasFilter = bits.length > 0;
+      meta.innerHTML = `<span>${hasFilter ? bits.join(' · ') + ' ' : '전체 '}<b>${shown}</b>건</span>` +
+        (hasFilter
+          ? '<button class="reset" type="button" data-dq-reset="1">조건 초기화 ×</button>'
+          : '<span>카드를 누르면 쟁점 · 분쟁조정 흐름 · 체크포인트가 열립니다</span>');
+    }
+  }
+
+  function renderDqCta() {
+    const box = $('#dqCta');
+    if (!box) return;
+    const staff = state.banner || [];
+    const lead = staff.find((s) => s.role === 'branch_manager') || staff[0];
+    const hours = (state.settings && state.settings.hours) || '';
+    box.innerHTML = `
+      <div class="cl">
+        <span class="c-tag">CONSULT · 지점 설계사 ${staff.length || 5}인</span>
+        <b>이 사례, 우리 지점 설계사에게 그대로 물어보세요</b>
+        <p>결론은 증권과 약관을 놓고 봐야 나옵니다. 화면 내용을 그대로 말씀하셔도 됩니다.</p>
+      </div>
+      <div class="acts">
+        <button class="dq-qbtn" type="button" id="dqConsult">5인 상담 연결 ${I.arrow}</button>
+        ${lead ? `<div class="dq-crow">${contactBtns(lead, 'dq-cb')}</div>` : ''}
+      </div>
+      ${lead ? `<div class="dq-ctanote" style="flex:1 1 100%">${esc(lead.name)} ${lead.role === 'branch_manager' ? '지사장' : ''} 바로 연결 · ${esc(hours)}</div>` : ''}`;
+  }
+
+  function bindDispute() {
+    const cats = $('#dqCats');
+    if (cats) cats.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-dq-cat]');
+      if (!btn) return;
+      state.dq.cat = btn.dataset.dqCat;
+      applyDq();
+    });
+
+    const list = $('#dqList');
+    if (list) list.addEventListener('click', (e) => {
+      const q = e.target.closest('.dq-q');
+      if (!q) return;
+      toggleDqCard(q.closest('.dq-card'));
+    });
+
+    const form = $('#dqForm');
+    const input = $('#dqInput');
+    if (form) form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      state.dq.q = input ? input.value : '';
+      applyDq();
+    });
+    if (input) {
+      let t = null;
+      input.addEventListener('input', () => {
+        clearTimeout(t);
+        t = setTimeout(() => { state.dq.q = input.value; applyDq(); }, 180);
+      });
+    }
+
+    const meta = $('#dqMeta');
+    if (meta) meta.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-dq-reset]')) return;
+      state.dq.cat = DQ_ALL;
+      state.dq.q = '';
+      if (input) input.value = '';
+      applyDq();
+    });
+
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('#dqConsult')) openConsultList();
+    });
   }
 
   /* =================================================================
@@ -1754,6 +1935,7 @@
       b.addEventListener('click', () => {
         const key = b.dataset.nav;
         if (key === 'about') {
+          showView('board');
           $$('.nav button').forEach((x) => x.classList.toggle('on', x === b));
           $('#profiles').scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
@@ -1768,6 +1950,11 @@
           $('#silson').scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
         }
+        if (key === 'dispute') {
+          showView('dispute');
+          $('#dispute').scrollIntoView({ behavior: 'smooth', block: 'start' });
+          return;
+        }
         showView('board');
         state.category = key;
         renderAll();
@@ -1776,6 +1963,8 @@
     });
     bindSelfCheck();
     bindSilson();
+    bindDispute();
+    renderDq();
   }
 
   /* ================================================================= */

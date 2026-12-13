@@ -27,6 +27,7 @@
       <button type="button" class="on" data-nav="all">전체 정보</button>
       <button type="button" data-nav="실손·보상">보상·청구 사례</button>
       <button type="button" data-nav="약관·제도">약관·제도 꿀팁</button>
+      <button type="button" class="nav-qc" data-nav="dispute">분쟁 Q&amp;A<i aria-hidden="true">14</i></button>
       <button type="button" class="nav-qc" data-nav="silson">실손 전환 비교<i aria-hidden="true">NEW</i></button>
       <button type="button" class="nav-qc" data-nav="selfcheck">내 보험 셀프 점검<i aria-hidden="true">1분</i></button>
       <button type="button" data-nav="about">지점 소개</button>
@@ -120,6 +121,39 @@
           </button>
         </div>
       </aside>
+    </div>
+  </section>
+
+  <!-- ============================ 보험 분쟁 Q&A ============================ -->
+  <section class="sec dq" id="dispute" hidden>
+    <div class="shead">
+      <div class="l"><span class="srule" aria-hidden="true"></span><h2>보험 분쟁 Q&amp;A</h2><span class="cnt" id="dqCnt">14건</span></div>
+      <div class="r desc">실제 분쟁조정·판례에서 갈린 지점을 <b>쟁점 · 흐름 · 체크포인트</b>로 정리</div>
+    </div>
+
+    <div class="dq-wrap">
+      <div class="dq-bar">
+        <div class="dq-cats" id="dqCats" role="tablist" aria-label="분쟁 유형"><!-- JS --></div>
+        <form class="dq-search" id="dqForm" role="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+          <input id="dqInput" type="search" autocomplete="off" placeholder="예) 뇌동맥류 · 백내장 · 제척기간" aria-label="분쟁 사례 검색">
+          <button class="dq-sbtn" type="submit">검색</button>
+        </form>
+      </div>
+
+      <div class="dq-meta" id="dqMeta"></div>
+      <div class="dq-list" id="dqList"><!-- JS --></div>
+      <div class="dq-empty" id="dqEmpty" hidden>
+        <b>해당하는 분쟁 사례가 없습니다</b>
+        <span>다른 키워드로 찾아보시거나 유형을 ‘전체’로 바꿔 보세요.</span>
+      </div>
+
+      <div class="dq-cta" id="dqCta"><!-- JS: 5인 상담 연결 · 지사장 바로가기 --></div>
+
+      <p class="dq-comp">
+        <b>준법 안내 —</b> 본 안내는 일반적인 약관·분쟁조정 사례 참고용이며 개별 계약 약관과 증권에 따라 달라질 수 있습니다. 게시된 판례·결정례는 그 사건의 약관 문언과 사실관계에 따른 결론으로, 같은 쟁점이라도 계약에 따라 결과가 달라집니다. 지급 여부를 판단하거나 특정 상품을 권유하는 내용이 아니며, 구체적인 사안은 가입한 보험회사와 약관, 금융감독원 분쟁조정 절차를 통해 확인하시기 바랍니다.
+      </p>
+      <p class="dq-src">근거: 상법 제651조·제652조·제655조 · 질병·상해보험 표준약관(2026.8 개정본) · 금융위원회 「5세대 실손보험 Q&A」(2026.5)·보도자료 · 금융감독원 분쟁조정 결정례 및 보도자료 · 대법원 및 하급심 공개 판결문 · 손해보험협회·생명보험협회 상품비교공시</p>
     </div>
   </section>
 
@@ -415,6 +449,7 @@
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
 <script src="js/demo-data.js"></script>
+<script src="js/dispute-data.js"></script>
 <script src="js/supabase-client.js"></script>
 <script src="js/app.js"></script>
 </body>
