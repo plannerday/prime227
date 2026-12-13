@@ -773,9 +773,10 @@ img{max-width:100%;display:block;}
   .sl-tbl td{display:block;border:0;padding:0;background:transparent !important;white-space:normal;}
   .sl-tbl td:first-child{font-size:10.5px;color:var(--navy);border-bottom:1px solid var(--line2);padding-bottom:5px;margin-bottom:6px;}
   .sl-tbl td:nth-child(2){margin-bottom:5px;}
-  .sl-tbl td.money,.sl-tbl td.n{font-size:11px;}
-  .sl-tbl td.money:before,.sl-tbl td.n:before{content:attr(data-th);display:block;font-size:8.5px;font-weight:700;
+  .sl-tbl td[data-th]{font-size:11px;}
+  .sl-tbl td[data-th]:before{content:attr(data-th);display:block;font-size:8.5px;font-weight:700;
     letter-spacing:.4px;color:var(--gold-d);margin-bottom:1px;}
+  .sl-tbl td.n{color:var(--navy);font-weight:600;}
 }
 @media (max-width:560px){
   .sl-gens{grid-template-columns:1fr;}
