@@ -192,10 +192,17 @@
   }
 
   async function reloadData() {
-    state.settings = await DB.getSettings();
-    state.banner = await DB.getStaff();
-    state.all = await DB.getAuthors();
-    state.posts = await DB.listPosts({ includePrivate: DB.isStaff(), sort: 'recent' });
+    /* 설정·직원·작성자·게시글을 한 번에 요청해서 첫 화면이 느려지지 않게 합니다 */
+    const [settings, banner, all, posts] = await Promise.all([
+      DB.getSettings(),
+      DB.getStaff(),
+      DB.getAuthors(),
+      DB.listPosts({ includePrivate: DB.isStaff(), sort: 'recent' })
+    ]);
+    state.settings = settings;
+    state.banner = banner;
+    state.all = all;
+    state.posts = posts;
     renderAll();
     renderTexts();
   }

@@ -796,8 +796,8 @@ img{max-width:100%;display:block;}
   .hero-r{border-left:0;border-top:1px solid rgba(194,164,105,.22);padding-left:0;padding-top:18px;
     display:grid;grid-template-columns:repeat(3,1fr);gap:14px;}
   .hero-note{grid-column:1/-1;margin-top:0;}
-  .board-grid{grid-template-columns:1fr;}
-  .side{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;}
+  .board-grid{grid-template-columns:minmax(0,1fr);}
+  .side{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;min-width:0;}
 }
 @media (max-width:1200px){
   .hd-in{flex-wrap:wrap;gap:10px 16px;padding:12px 0;}
@@ -1043,4 +1043,19 @@ img{max-width:100%;display:block;}
   .dq-p .dq-lead{font-size:12px;}
   .dq-p .dq-sec li{font-size:12px;line-height:1.72;}
   .dq-p .dq-sec .bt{margin-bottom:8px;}
+}
+
+/* ── 2026-12-17 모바일 사용성 ─────────────────────────────────
+   1) 좁은 화면에서 가로로 숨어 있던 상단 메뉴·카테고리 탭을 줄바꿈해
+      '실손 전환 비교·내 보험 셀프 점검·약관/지점 소식'까지 보이게 합니다.
+   2) 320px급 화면에서 게시판 그리드가 최소 폭을 밀어내 가로 스크롤이
+      생기던 문제를 막습니다. */
+@media (max-width:640px){
+  .nav{flex-wrap:wrap;overflow-x:visible;overflow-y:visible;gap:6px 12px;padding:8px 0 3px;}
+  .nav button{font-size:13.5px;padding:6px 0;}
+  .tabs{flex-wrap:wrap;overflow-x:visible;row-gap:6px;}
+  .list,.side,.panel{min-width:0;}
+  .hero-r{min-width:0;}
+  .stat{min-width:0;}
+  .stat .v{font-size:16px;}
 }
