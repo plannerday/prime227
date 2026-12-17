@@ -247,7 +247,7 @@
     if (sdesc) {
       sdesc.innerHTML = reachable
         ? '지사장 1인 · 설계사 4인 · <b>오픈채팅 / 전화 / 문자</b>로 바로 연결'
-        : '지사장 1인 · 설계사 4인 · <b>연락처는 지점에서 준비 중</b>입니다';
+        : '지사장 1인 · 설계사 4인 · <b>연락처 준비 중</b>';
     }
     const btn = $('#openChatAll');
     if (btn) btn.firstChild.textContent = `${state.banner.length}인 오픈채팅 입장\n            `;
