@@ -138,10 +138,14 @@
     if (!staff) return;
     if (kind === 'chat' && isPlaceholderChat(staff.open_chat_url)) {
       e.preventDefault();
-      toast('오픈채팅 주소가 아직 등록되지 않았습니다. 지사장이 [지점·설계사 설정]에서 등록하면 바로 연결됩니다.');
+      toast(DB.isStaff()
+        ? '오픈채팅 주소가 아직 없습니다. [지점·설계사 설정]에서 등록하면 바로 연결됩니다.'
+        : '지점 오픈채팅 주소를 준비하고 있습니다. 궁금한 점은 게시글에 남겨 주시면 확인해서 답변드리겠습니다.');
     } else if ((kind === 'tel' || kind === 'sms') && isPlaceholderPhone(staff.phone)) {
       e.preventDefault();
-      toast('전화번호가 아직 등록되지 않았습니다(010-0000-0000). 지사장이 [지점·설계사 설정]에서 실제 번호를 넣으면 바로 연결됩니다.');
+      toast(DB.isStaff()
+        ? '전화번호가 아직 없습니다(010-0000-0000). [지점·설계사 설정]에서 실제 번호를 넣으면 바로 연결됩니다.'
+        : '지점 연락처를 준비하고 있습니다. 번호가 등록되면 카드에서 바로 연결하실 수 있습니다.');
     }
   });
 
@@ -230,6 +234,21 @@
     const agents = state.banner.filter((x) => x.role === 'agent').length;
     $('#infoPeople').textContent = `지사장 ${mgr} · 설계사 ${agents}`;
     $('#staffCount').textContent = `${state.banner.length}인`;
+
+    /* 연락처가 모두 자리표시(010-0000-0000·빈 오픈채팅)면 '바로 연결' 문구를 쓰지 않습니다 */
+    const reachable = state.banner.some((x) =>
+      (x.phone && !isPlaceholderPhone(x.phone)) || !isPlaceholderChat(x.open_chat_url));
+    const lede = $('#heroLede'), sdesc = $('#staffDesc');
+    if (lede) {
+      lede.textContent = reachable
+        ? '실손·진단·자동차 보상 사례를 지점 설계사 5인이 직접 정리합니다. 작성자 배지를 누르면 그 설계사에게 바로 연결됩니다.'
+        : '실손·진단·자동차 보상 사례를 지점 설계사 5인이 직접 정리합니다. 상담 연결은 연락처 등록 후 열립니다.';
+    }
+    if (sdesc) {
+      sdesc.innerHTML = reachable
+        ? '지사장 1인 · 설계사 4인 · <b>오픈채팅 / 전화 / 문자</b>로 바로 연결'
+        : '지사장 1인 · 설계사 4인 · <b>연락처는 지점에서 준비 중</b>입니다';
+    }
     const btn = $('#openChatAll');
     if (btn) btn.firstChild.textContent = `${state.banner.length}인 오픈채팅 입장\n            `;
   }
@@ -1801,7 +1820,7 @@
           </div>
           <div class="field" style="margin-top:10px">
             <label for="s-noteT">상담시간 안내 — 제목</label>
-            <input class="inp" id="s-noteT" value="${esc(s.note_title || '')}" placeholder="12월 지점 상담 시간">
+            <input class="inp" id="s-noteT" value="${esc(s.note_title || '')}" placeholder="지점 상담 시간">
           </div>
           <div class="field">
             <label for="s-noteB">상담시간 안내 — 내용</label>
