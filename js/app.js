@@ -65,11 +65,15 @@
     q: '',
     sort: 'recent',
     session: null,
-    view: 'board',    // 'board' | 'selfcheck' | 'silson' | 'dispute'
+    view: 'board',    // 'board' | 'selfcheck' | 'silson' | 'dispute' | 'claimdocs' | 'newyear'
     qcStep: 1,
     sl: { gen: 0, prem: 0, freq: 'low' },
-    dq: { cat: '전체', q: '', open: null }
+    dq: { cat: '전체', q: '', open: null },
+    cd: { key: null }   // 상황별 청구 서류 찾기 — 선택한 상황
   };
+
+  /* 도구(섹션)로 전환되는 뷰 목록 */
+  const TOOL_VIEWS = ['selfcheck', 'silson', 'dispute', 'claimdocs', 'newyear'];
 
   /* ------------------------------------------------------------- 토스트 */
   let toastTimer = [];
@@ -183,6 +187,8 @@
     renderAuth();
     renderStaff();
     renderDqCta();
+    renderCdCta();
+    renderNyCta();
     renderTexts();
     bindStatic();
     DB.onAuth(async (sess) => {
@@ -191,6 +197,8 @@
       await reloadData();
       renderStaff();
       renderDqCta();
+      renderCdCta();
+      renderNyCta();
       renderTexts();
     });
   }
@@ -407,7 +415,7 @@
     // 상단 메뉴 활성 표시 동기화
     $$('.nav button').forEach((b) => {
       const k = b.dataset.nav;
-      if (k === 'selfcheck' || k === 'silson' || k === 'dispute') { b.classList.toggle('on', state.view === k); return; }
+      if (TOOL_VIEWS.indexOf(k) >= 0) { b.classList.toggle('on', state.view === k); return; }
       const active = state.view === 'board' && ((k === state.category) || (k === 'all' && state.category === 'all'));
       b.classList.toggle('on', active);
     });
@@ -623,22 +631,30 @@
     both: '가족력과 최근 5년 병원 이용이 모두 있다고 답하셨습니다. 진단비 금액·정기 검진과 함께, 새 계약 시 알릴 의무(질문표) 내용을 확인해 보세요.'
   };
 
-  function showView(name) {
+  function showView(name, opts) {
     state.view = name;
-    const isQC = name === 'selfcheck';
-    const isSL = name === 'silson';
-    const isDQ = name === 'dispute';
-    const board = $('#board'), sc = $('#selfcheck'), teaser = $('#qcTeaser'), sl = $('#silson'), dq = $('#dispute');
-    if (board) board.hidden = isQC || isSL || isDQ;
-    if (sc) sc.hidden = !isQC;
-    if (teaser) teaser.hidden = isQC || isSL || isDQ;
-    if (sl) sl.hidden = !isSL;
-    if (dq) dq.hidden = !isDQ;
+    const isTool = TOOL_VIEWS.indexOf(name) >= 0;
+    const board = $('#board'), teaser = $('#qcTeaser'), quick = $('#quickRow');
+    if (board) board.hidden = isTool;
+    if (teaser) teaser.hidden = isTool;
+    if (quick) quick.hidden = isTool;
+    const secs = { selfcheck: '#selfcheck', silson: '#silson', dispute: '#dispute', claimdocs: '#claimdocs', newyear: '#newyear' };
+    Object.keys(secs).forEach((k) => {
+      const el = $(secs[k]);
+      if (el) el.hidden = k !== name;
+    });
     $$('.nav button').forEach((b) => {
       const k = b.dataset.nav;
-      if (k === 'selfcheck' || k === 'silson' || k === 'dispute') { b.classList.toggle('on', k === name); return; }
+      if (TOOL_VIEWS.indexOf(k) >= 0) { b.classList.toggle('on', k === name); return; }
       b.classList.toggle('on', name === 'board' && (k === state.category || (k === 'all' && state.category === 'all')));
     });
+    /* 공유 링크용 해시 (#claimdocs · #newyear …). 도구 화면일 때만 붙입니다. */
+    if (!opts || opts.hash !== false) {
+      try {
+        const base = location.pathname + location.search;
+        history.replaceState(null, '', isTool ? '#' + name : base);
+      } catch (e) { /* 파일 모드 등 해시를 바꿀 수 없는 환경은 건너뜁니다 */ }
+    }
   }
 
   function qcSetStep(n) {
@@ -1953,6 +1969,447 @@
   }
 
   /* =================================================================
+     상황별 보험금 청구 서류 찾기 (고객용)
+     · 고객이 상황을 고르면 병원에서 뗄 서류와 챙길 팁을 보여 줍니다.
+     · 개인정보 입력 폼은 없고, 어디에도 저장하지 않습니다.
+     ================================================================= */
+  const CD_LIST = [
+    {
+      key: 'clinic', emoji: '🤧', label: '감기·통원', sub: '외래 진료·약값',
+      head: '감기·장염 등으로 외래 진료를 받았어요',
+      coverage: ['실손의료비 (통원)', '처방 약제비'],
+      docs: [
+        { t: '진료비 계산서·영수증', d: '외래 진료를 본 날짜와 금액이 나오는 정식 영수증. 카드 전표는 안 됩니다.' },
+        { t: '진료비 세부산정내역서', d: '비급여 항목이 있으면 꼭 챙기고, 급여만 받은 진료라면 없어도 되는 경우가 많습니다.' },
+        { t: '진료기록지 또는 진단서', d: '청구서에 질병명(상병코드)을 적어야 해요. 보험사가 요구하면 진단서로 떼 주세요.' },
+        { t: '약국 약제비 영수증', d: '처방전으로 약을 받은 날의 영수증. 병원 영수증과 따로 챙깁니다.' }
+      ],
+      extras: ['처방전 사본 (약제비 청구 시)', '검사 결과지 (혈액·영상 검사를 했다면)'],
+      tips: [
+        '통원은 <b>방문한 날 하루 단위</b>로 계산됩니다. 같은 날 병원과 약국을 갔으면 각각 청구해요.',
+        '세대마다 <b>통원 자기부담 최소금액</b>이 다릅니다(1·2세대 1~2만 원대, 3세대 2만 원, 4세대 3만 원, 5세대 비중증 5만 원 수준). 금액이 작으면 실손으로 받는 게 거의 없을 수 있어요.',
+        '약국 영수증에는 처방전 번호가 있어야 병원 진료와 연결됩니다.',
+        '감기 같은 단순 질병 진료는 <b>실손의료비</b>에서만 보상되고, 진단비·수술비와는 관계없어요.'
+      ],
+      say: '실손 청구용으로 진료비 영수증하고 세부내역서, 질병명이 적힌 서류까지 같이 뗄 수 있을까요?',
+      caution: '같은 날 여러 병원을 갔으면 병원별로 영수증이 따로 필요합니다. 약제비는 병원 영수증과 합쳐서 한 번에 청구해도 됩니다.'
+    },
+    {
+      key: 'admit', emoji: '🏥', label: '입원', sub: '질병·사고 입원 치료',
+      head: '병원에 입원해서 치료를 받았어요',
+      coverage: ['실손의료비 (입원)', '입원일당 (가입한 경우)', '수술비 (수술을 했다면)'],
+      docs: [
+        { t: '입·퇴원확인서', must: true, d: '입원일과 퇴원일이 적힌 확인서. 입원일당 청구에도 필요합니다.' },
+        { t: '진료비 계산서·영수증', d: '퇴원할 때 정산한 최종 영수증.' },
+        { t: '진료비 세부산정내역서', d: '입원 기간의 항목별 진료비 내역. 비급여·병실료 확인용.' },
+        { t: '진단서 (질병명·상병코드 포함)', d: '왜 입원했는지가 적혀 있어야 해요. 보험사 양식이 있으면 함께 받습니다.' },
+        { t: '퇴원 약 처방전·약제비 영수증', d: '퇴원하면서 받은 약이 있으면 따로 챙깁니다.' }
+      ],
+      extras: ['수술을 했다면 수술기록지 또는 수술확인서', '중환자실·상급병실 이용 내역 (세부내역서에 포함)', '치료 경과 기록지 (장기 입원 시)'],
+      tips: [
+        '입원실은 <b>일반병실 기준</b>으로 보장되고, 상급병실·1인실 차액은 보장되지 않는 경우가 많습니다.',
+        '입원일당은 <b>가입한 특약</b>이 있어야 나옵니다. 질병 입원인지 상해 입원인지에 따라 금액이 다릅니다.',
+        '퇴원 후에는 병원 수납창구가 아니라 <b>원무과</b>에서 서류를 다시 떼야 하는 경우가 있어요. 퇴원 전에 미리 신청하세요.',
+        '입원 기간이 길면 보험사가 <b>진료 기록</b>을 추가로 요청할 수 있습니다.'
+      ],
+      say: '입원 확인서하고 진료비 세부내역서, 상병코드 들어간 진단서까지 한 번에 발급해 주세요.',
+      caution: '질병·상해 구분과 입원일수는 진단서·입퇴원확인서에 적힌 날짜가 기준입니다. 입원일당의 최소 입원일 조건은 약관을 확인하세요.'
+    },
+    {
+      key: 'surgery', emoji: '🩺', label: '수술', sub: '질병·상해 수술비',
+      head: '수술을 받았어요 (질병·상해)',
+      coverage: ['실손의료비', '수술비 특약 (1~5종·질병/상해)', '질병·상해 입원일당'],
+      docs: [
+        { t: '수술확인서 또는 수술기록지', must: true, d: '수술명·수술일·수술 부위가 적힌 서류. 수술비 청구의 핵심입니다.' },
+        { t: '진단서 (질병명·상병코드)', d: '수술한 이유가 되는 질병·상해명. 청구서와 글자까지 맞춰 주세요.' },
+        { t: '진료비 계산서·영수증', d: '수술비가 포함된 최종 영수증.' },
+        { t: '진료비 세부산정내역서', d: '수술료·재료비·검사비 항목별 내역.' },
+        { t: '입·퇴원확인서', d: '입원해서 수술했다면 필수. 통원 수술이면 진료 기록으로 대신합니다.' }
+      ],
+      extras: ['병리조직검사 결과지 (암·종양이 의심되는 수술)', '영상 판독지 (MRI·CT·내시경)', '수술 전후 사진 (피부·외상 등)'],
+      tips: [
+        '수술비 특약은 <b>약관의 수술분류표</b>에서 몇 종에 해당하는지로 금액이 정해집니다. 가입 시점의 분류표를 봐야 해요.',
+        '청구서·진단서·수술기록지의 <b>수술명이 다르면 보완 요청</b>이 옵니다. 같은 표현으로 맞춰 주세요.',
+        '내시경·복강경 같은 시술은 <b>수술로 인정되는지</b>가 상품마다 다릅니다.',
+        '실손에서 자기부담금을 뺀 나머지와 수술비 특약을 <b>같은 사고로 함께</b> 청구할 수 있습니다.'
+      ],
+      say: '수술비 청구용 수술 확인서에 수술명이랑 수술일이 자세히 나오게 해 주세요. 진단서도 같이요.',
+      caution: '수술일 기준으로 가입한 계약의 약관이 적용됩니다. 감액 기간(가입 초기 일부만 지급)이 있는 상품은 지급률이 달라집니다.'
+    },
+    {
+      key: 'injury', emoji: '🦴', label: '골절·상해', sub: '넘어짐·부딪힘·운동 중 부상',
+      head: '넘어지거나 부딪혀서 다쳤어요 (골절·상해)',
+      coverage: ['상해 실손의료비', '상해·골절 진단비', '상해 입원일당·수술비', '후유장해 (치료가 끝난 뒤 남은 장해)'],
+      docs: [
+        { t: '진단서 (상해 원인·부위 포함)', must: true, d: '언제 어떻게 다쳤고 어디가 골절·상해인지. 외부 충격이라는 원인이 드러나야 합니다.' },
+        { t: '방사선(X-ray)·CT·MRI 판독지', d: '골절·인대 손상 여부를 확인하는 영상 기록.' },
+        { t: '진료비 계산서·영수증', d: '응급실·외래·입원 진료비.' },
+        { t: '진료비 세부산정내역서', d: '깁스·보조기·주사 등 항목별 내역.' },
+        { t: '입·퇴원확인서', d: '입원했다면 필수.' }
+      ],
+      extras: ['사고사실확인원·사고 증빙 (교통사고·폭행·제3자 과실이면 필수)', '수술기록지 (수술 시)', '판독의 소견이 포함된 영상 판독지'],
+      tips: [
+        '<b>상해 진단비</b>는 질병이 아니라 외부 충격으로 생긴 상해라는 점이 진단서에 드러나야 지급됩니다.',
+        '다른 사람 과실로 다쳤다면 먼저 상대 보험(자동차·배상책임) 처리와 <b>중복 처리 순서</b>를 확인하세요.',
+        '치료가 끝나고 <b>후유장해</b>가 남으면 장해진단서를 받아 별도로 청구합니다. 보통 사고일 기준 180일이 지난 뒤 평가해요.',
+        '운동 중 다쳤다면 골절·인대 외에 <b>연골·인대 손상</b>도 영상 기록으로 남겨 두세요.'
+      ],
+      say: '어떻게 다쳤는지랑 골절 부위가 진단서에 나오게 해 주시고, 영상 판독지도 한 부 받을 수 있을까요?',
+      caution: '사고가 난 날짜와 진료 날짜가 다르면 인과관계를 소명해야 합니다. 사고 직후 병원을 못 갔다면 그 경위를 메모해 두세요.'
+    },
+    {
+      key: 'dental', emoji: '🦷', label: '치과', sub: '충치·보철·임플란트·교정',
+      head: '치과 치료를 받았어요',
+      coverage: ['실손의료비 (급여 치과 진료)', '치아보험 (별도 특약·상품)', '만 65세 이상 임플란트·틀니 (건강보험)'],
+      docs: [
+        { t: '진단서 또는 치료확인서', must: true, d: '치아 번호·진단명·치료 내용(크라운·신경치료·임플란트 등).' },
+        { t: '치료 전·후 방사선 사진', d: '파노라마·CT 등. 보철·임플란트는 전후 사진이 있어야 심사가 빠릅니다.' },
+        { t: '진료비 계산서·영수증', d: '급여·비급여를 구분한 영수증.' },
+        { t: '진료비 세부산정내역서', d: '재료비·보철료를 항목별로 확인.' },
+        { t: '치과보험사 청구서', d: '치아보험은 보험사 양식에 치과의원 확인·날인이 필요합니다.' }
+      ],
+      extras: ['치료 계획서 (브릿지·교정·전체 보철처럼 기간이 긴 치료)', '치과의원 직인 날인 (보험사 양식)'],
+      tips: [
+        '치아보험은 <b>보장 개시일(보통 90일~1년)</b>이 지나야 보장되고, 재료·치료 종류마다 한도가 정해져 있습니다. 가입 전 병력도 확인하세요.',
+        '실손은 <b>급여로 받은 치과 치료</b>(신경치료·발치·스케일링 일부 등)만 기본 보장합니다. 임플란트·크라운 같은 비급여는 세대별로 달라요(5세대는 비중증 비급여 자기부담 50%·연 1,000만 원).',
+        '만 65세 이상은 <b>틀니·임플란트에 건강보험이 적용</b>됩니다(적용 범위와 본인부담률은 진료 전 확인).',
+        '같은 치아를 반복해서 치료했다면 진료기록이 심사에 도움이 됩니다.'
+      ],
+      say: '보험 청구용으로 치아 번호 적힌 진단서, 치료 전 사진, 영수증하고 세부내역서까지 떼 주세요.',
+      caution: '치료 시작 전에 보험사에 보장 여부를 미리 확인하면 나중에 지급이 안 되는 일을 줄일 수 있습니다. 치료 완료 후에는 보험사가 확인서를 요청할 수 있습니다.'
+    },
+    {
+      key: 'cancer', emoji: '🎗️', label: '암·중대질환', sub: '암·뇌·심장 진단·치료',
+      head: '암·뇌혈관·심장질환으로 진단받았어요',
+      coverage: ['암·뇌·심장 진단비', '암·순환계 통합치료비 특약', '실손의료비 (중증 비급여 포함)', '수술비·표적항암 등 특약'],
+      docs: [
+        { t: '진단서 (암 종류·병기·확정진단일·상병코드)', must: true, d: '진단비의 기준이 되는 서류. 확정 진단일이 정확해야 합니다.' },
+        { t: '병리조직검사 결과지', d: '암 진단의 핵심 근거. 유사암·소액암 구분에도 쓰입니다.' },
+        { t: '영상검사 판독지 (CT·MRI·PET)', d: '병기·전이 여부 확인.' },
+        { t: '진료비 계산서·영수증', d: '치료비(수술·항암·방사선)별로 챙깁니다.' },
+        { t: '진료비 세부산정내역서', d: '비급여 항암약물·표적치료 내역.' },
+        { t: '입·퇴원확인서·수술기록지', d: '입원·수술 치료를 했다면 함께.' }
+      ],
+      extras: ['항암치료 확인서·처방 기록', '전원·전조치료 확인서 (다른 병원에서 옮겼다면)'],
+      tips: [
+        '진단비는 <b>확정 진단일</b>이 기준입니다. 청구서의 진단일과 진단서의 확정일을 맞춰 주세요.',
+        '<b>원발·전이·재발</b>을 구분하는 상품이 많습니다. 발병 부위와 전이 여부를 진단서에 명확히 적어 주세요.',
+        '같은 암이라도 <b>갑상선암·유사암·소액암</b>은 지급률이 다를 수 있어요.',
+        '실손 5세대는 암·뇌·심장 같은 <b>중증 비급여</b>를 연 5,000만 원·자기부담 30%로 유지합니다. 비급여 항암약물은 세부내역서·처방 기록이 있어야 구분됩니다.'
+      ],
+      say: '진단서에 암 종류랑 병기, 확정 진단일이 꼭 들어가게 해 주시고, 병리 결과지랑 영상 판독지도 같이 받을 수 있을까요?',
+      caution: '진단비는 진단 후 바로 청구하세요. 치료가 길어지면 진단비와 치료비를 따로 청구하는 게 보완을 줄입니다. 지급은 약관의 감액·면책 기간에 따라 달라질 수 있습니다.'
+    },
+    {
+      key: 'nonreimb', emoji: '💆', label: '도수·비급여 치료', sub: '도수·체외충격파·비급여 주사·MRI',
+      head: '도수치료·비급여 주사·MRI 같은 비급여 치료를 받았어요',
+      coverage: ['실손의료비 비급여 특약', '3대 비급여 (도수·체외충격파·비급여 주사)'],
+      docs: [
+        { t: '진단서 또는 의사 소견서', must: true, d: '질병명과 치료 필요성. 도수치료가 필요하다는 소견이 있어야 합니다.' },
+        { t: '진료비 세부산정내역서', d: '도수·충격파·주사 등 항목별 코드와 횟수가 나오는 내역서.' },
+        { t: '회차별 진료비 영수증', d: '받은 날짜와 횟수가 보이게 회차별로 끊어 주세요.' },
+        { t: '진료기록지 (치료 경과)', d: '어느 부위를 몇 회 받았는지 치료 경과 기록.' },
+        { t: '처방전 (비급여 주사제)', d: '어떤 주사를 맞았는지 확인용.' }
+      ],
+      extras: ['비급여 MRI 촬영·판독지', '물리치료 처방 내역서'],
+      tips: [
+        '<b>가입 세대</b>가 가장 중요합니다. 3세대는 3대 비급여 특약에 가입했을 때만, 4세대는 비급여 특약, <b>5세대는 도수·체외충격파·비급여 주사가 보장에서 제외</b>됩니다.',
+        '3세대 이후는 <b>연간 횟수·금액 한도</b>와 자기부담률(30% 수준, 5세대 비중증은 50%)이 있습니다.',
+        '치료 받기 전에 <b>보험사에 보장 여부를 확인</b>해 두면, 나중에 전액 본인 부담이 되는 일을 줄입니다.',
+        '한도가 남았는지 보험사 앱에서 확인하고, <b>회차별로</b> 영수증을 모아 두세요.'
+      ],
+      say: '도수치료에 질병명이랑 치료 필요성 소견을 넣어 주시고, 회차별로 날짜가 보이는 영수증을 주세요.',
+      caution: '5세대 실손은 비중증 비급여 자기부담 50%·연 1,000만 원이고 도수·체외충격파·비급여 주사는 전액 본인 부담입니다. 4세대도 재가입 시 5세대로 바뀝니다.'
+    },
+    {
+      key: 'traffic', emoji: '🚗', label: '교통사고·운전자', sub: '자동차보험·운전자보험',
+      head: '교통사고를 당했거나 냈어요',
+      coverage: ['자동차보험 (대인배상·대물배상)', '운전자보험 (형사·행정 비용)', '자동차보험 자기신체사고·자동차상해', '실손의료비 (본인부담 부분)'],
+      docs: [
+        { t: '교통사고사실확인원', must: true, d: '경찰서 발급. 사고 일시·장소·상황이 적힌 기본 서류.' },
+        { t: '진단서 (상해 부위·치료 기간)', d: '치료기간·입원 기간이 적혀 있어야 대인 접수가 됩니다.' },
+        { t: '영상 판독지 (X-ray·CT·MRI)', d: '골절·인대·내부 손상 확인.' },
+        { t: '진료비 계산서·영수증', d: '병원·한의원 진료비.' },
+        { t: '입·퇴원확인서', d: '통원 치료기간·입원일 확인.' }
+      ],
+      extras: ['의사 소견서 (향후치료비 청구 시)', '보험사 대인 접수 서류 (회사 양식)', '처분 결과 통지서·수사 관련 서류 (운전자보험)', '합의·판결 관련 서류 (변호사선임비·합의금 청구 시)'],
+      tips: [
+        '대인배상은 <b>상대 차 보험사</b>, 내 몸은 <b>내 차 보험의 자기신체사고·자동차상해</b> 또는 <b>실손</b>으로 받습니다.',
+        '2026년 9월 10일 이후 사고부터, 염좌·타박상 경상환자가 <b>8주를 넘겨 치료</b>하려면 치료 필요성 검토를 받아야 합니다(임산부·만 7세 이하 영유아 제외).',
+        '향후치료비는 1~11급 중상환자 중 장래 치료 필요성이 인정되는 경우에만 지급하고, 경상환자는 실제 쓴 치료비를 보장합니다(2026-10-25 이후 책임개시 계약부터).',
+        '<b>운전자보험은 자동차보험과 별개</b>입니다. 교통사고처리지원금·벌금·변호사선임비처럼 자동차보험이 덮지 않는 형사·행정 비용을 보장하니 가입 조건을 확인하세요.',
+        '실손은 자동차보험에서 받지 못한 본인부담 부분만 청구합니다. 같은 치료비를 두 번 받지는 않아요.'
+      ],
+      say: '교통사고사실확인원하고 진단서(치료기간 포함), 영상 판독지까지 대인 접수용으로 준비해 주세요.',
+      caution: '사고가 난 날짜와 차량의 책임개시일(약관이 적용되는 날짜)을 적어 두세요. 상대 차가 있다면 상대 차 약관의 시작일까지 확인해야 합니다.'
+    }
+  ];
+
+  const cdFind = (key) => CD_LIST.find((s) => s.key === key) || null;
+
+  function renderCdCats() {
+    const box = $('#cdCats');
+    if (!box) return;
+    const cnt = $('#cdCnt');
+    if (cnt) cnt.textContent = `${CD_LIST.length}가지 상황`;
+    box.innerHTML = CD_LIST.map((s) => {
+      const on = state.cd.key === s.key;
+      return `<button type="button" class="cd-cat ${on ? 'on' : ''}" role="tab" aria-selected="${on}" data-cd="${esc(s.key)}">
+        <b><span aria-hidden="true">${s.emoji}</span>${esc(s.label)}</b>
+        <span>${esc(s.sub)}</span>
+      </button>`;
+    }).join('');
+  }
+
+  function cdCopyText(s) {
+    const lines = [`[상황별 보험금 청구 서류 — ${s.label}]`, `· ${s.head}`, '', '[필수 서류]'];
+    s.docs.forEach((d, i) => lines.push(`${i + 1}. ${d.t} — ${d.d}`));
+    if (s.extras && s.extras.length) {
+      lines.push('', '[있으면 챙기면 좋은 서류]');
+      s.extras.forEach((e) => lines.push(`· ${e}`));
+    }
+    lines.push('', '[챙길 팁]');
+    s.tips.forEach((t) => lines.push('· ' + String(t).replace(/<[^>]+>/g, '')));
+    lines.push('', `[병원에서] ${s.say}`, '', '※ 실제 필요 서류와 지급 여부는 가입한 보험회사 약관과 진료 내용에 따라 달라집니다.');
+    return lines.join('\n');
+  }
+
+  function renderCdResult(scroll) {
+    const box = $('#cdResult');
+    if (!box) return;
+    const s = cdFind(state.cd.key);
+    if (!s) {
+      box.innerHTML = `<div class="cd-result-empty"><b>위에서 상황을 하나 골라 주세요.</b><br>고르는 즉시 병원에서 떼야 할 서류와 챙길 팁이 나옵니다. 입력하실 정보는 없습니다.</div>`;
+      return;
+    }
+    box.innerHTML = `
+      <div class="cd-res-head">
+        <div class="hl">
+          <span class="qc-no">STEP 02 · ${esc(s.label)}</span>
+          <h3>${s.emoji} ${esc(s.head)}</h3>
+          <div class="cd-chips">${s.coverage.map((c) => `<span class="cd-chip">${esc(c)}</span>`).join('')}</div>
+        </div>
+      </div>
+      <div class="cd-cols">
+        <div class="cd-box must">
+          <div class="bt"><i></i>병원에서 떼야 할 서류 ${s.docs.length}가지</div>
+          <ol class="cd-docs">
+            ${s.docs.map((d) => `<li><b>${esc(d.t)}${d.must ? '<em>우선</em>' : ''}</b><span>${esc(d.d)}</span></li>`).join('')}
+          </ol>
+          ${(s.extras && s.extras.length) ? `<div class="cd-sub">있으면 함께 챙기면 좋은 서류</div>
+          <ul class="cd-extras">${s.extras.map((e) => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
+        </div>
+        <div class="cd-box">
+          <div class="bt"><i></i>챙길 팁 · 놓치기 쉬운 점</div>
+          <ul class="cd-tips">${s.tips.map((t) => `<li>${t}</li>`).join('')}</ul>
+          <div class="cd-say"><b>병원 수납·원무과에서 이렇게 말해 보세요</b>“${esc(s.say)}”</div>
+        </div>
+      </div>
+      <div class="cd-caution"><b>잠깐 — </b>${esc(s.caution)}</div>
+      <div class="cd-tools">
+        <button class="cd-copy" type="button" id="cdCopy">${I.file}서류 체크리스트 복사</button>
+        <button class="cd-copy" type="button" id="cdConsult2">${I.chat}설계사에게 물어보기</button>
+      </div>`;
+    const c2 = $('#cdConsult2');
+    if (c2) c2.addEventListener('click', openConsultList);
+    if (scroll && window.matchMedia('(max-width: 760px)').matches) {
+      setTimeout(() => box.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+    }
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (e) { /* 아래 대체 방법으로 */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function bindClaimDocs() {
+    const cats = $('#cdCats');
+    if (cats) cats.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-cd]');
+      if (!b) return;
+      state.cd.key = b.dataset.cd;
+      renderCdCats();
+      renderCdResult(true);
+    });
+    const box = $('#cdResult');
+    if (box) box.addEventListener('click', async (e) => {
+      if (!e.target.closest('#cdCopy')) return;
+      const s = cdFind(state.cd.key);
+      if (!s) return;
+      const ok = await copyText(cdCopyText(s));
+      toast(ok ? '서류 체크리스트를 복사했습니다. 카톡·메모에 붙여 넣어 쓰세요.' : '복사가 막혔습니다. 목록을 길게 눌러 복사해 주세요.', ok ? 'ok' : 'err');
+    });
+    renderCdCats();
+    renderCdResult(false);
+  }
+
+  function renderCdCta() {
+    const box = $('#cdCta');
+    if (!box) return;
+    const staff = state.banner || [];
+    const lead = staff.find((s) => s.role === 'branch_manager') || staff[0];
+    const hours = (state.settings && state.settings.hours) || '';
+    box.innerHTML = `
+      <div class="cl">
+        <span class="c-tag">CONSULT · 지점 설계사 ${staff.length || 5}인</span>
+        <b>이 서류가 맞는지, 설계사에게 사진 한 장으로 물어보세요</b>
+        <p>병원에서 받은 서류를 찍어 보내 주시면 빠진 항목을 확인해 드립니다. 이름·주민등록번호는 가리고 보내셔도 됩니다.</p>
+      </div>
+      <div class="acts">
+        <button class="dq-qbtn" type="button" id="cdConsult">5인 상담 연결 ${I.arrow}</button>
+        ${lead ? `<div class="dq-crow">${contactBtns(lead, 'dq-cb')}</div>` : ''}
+      </div>
+      ${lead ? `<div class="dq-ctanote" style="flex:1 1 100%">${esc(lead.name)} ${lead.role === 'branch_manager' ? '지사장' : ''} 바로 연결 · ${esc(hours)}</div>` : ''}`;
+    const b = box.querySelector('#cdConsult');
+    if (b) b.addEventListener('click', openConsultList);
+  }
+
+  /* =================================================================
+     2027년 새해 달라지는 보험 핵심 5가지 (고객용)
+     · 2026-12-19까지 공표된 자료 기준. 확정과 확정 전을 구분합니다.
+     ================================================================= */
+  const NY_CARDS = [
+    {
+      status: '확정 · 5월 22일 마감', cls: 'ok',
+      title: '실손 5세대 전환 할인, 신청은 2027년 5월 22일까지',
+      wallet: '대상이면 3년 동안 5세대 보험료의 50%만 냅니다.',
+      points: [
+        '대상은 2013년 3월 이전에 가입했고 재가입 조건이 없는 1·2세대 계약입니다. 보험사가 먼저 권하지는 못하고, 본인이 요청해야 신청할 수 있습니다.',
+        '5세대는 비급여를 중증(한도 5,000만 원·자기부담 30%)과 비중증(연 1,000만 원·50%)으로 나눕니다. 도수치료·체외충격파·비급여 주사는 보장에서 빠집니다.',
+        '전환 뒤 3개월 안이면 보험금을 받았어도, 6개월 안이면 수령이 없을 때 되돌릴 수 있습니다(계약자당 1회).'
+      ],
+      todo: '지난 3년 실손보험료와 받은 보험금을 비교해 보세요. 유지한다면 선택형 할인특약(도수·MRI 면책 등)도 함께 견줘 보시고요.'
+    },
+    {
+      status: '인상 폭 12월 말 확정 예정', cls: 'wait',
+      title: '1월 실손 갱신, 인상 폭은 아직 확정 전입니다',
+      wallet: '갱신 안내장에서 내 보험료·내 세대·최근 3년 수령액부터 봅니다.',
+      points: [
+        '보험사들이 요청한 2027년 인상 요인은 1·2세대 4~6%, 3세대 15% 안팎, 4세대 20%대로 알려졌고 전체 평균 8~10% 수준이 거론됩니다. 최종 인상 폭은 12월 말에 정해지므로 지금 숫자는 확정이 아닙니다.',
+        '2026년 실손보험료는 평균 7.8% 올랐습니다.',
+        '4세대는 재가입 주기가 5년이라 재가입 안내를 받으면 5세대 상품으로 바뀝니다. 안내문의 유예기간을 넘기면 신규 심사를 받아야 해 병력에 따라 가입이 어려울 수 있습니다.'
+      ],
+      todo: '1월에 갱신된다면 안내장이 오기 전에 보험사 앱에서 내 세대와 지난 3년 수령액을 확인해 두세요.'
+    },
+    {
+      status: '2027년 갱신분부터 적용', cls: 'ok',
+      title: '자동차보험, 1월 1일 새 제도는 없지만 2026년 약관이 갱신분에 적용됩니다',
+      wallet: '2027년 갱신 계약 대부분이 향후치료비·8주 기준의 영향을 받습니다.',
+      points: [
+        '향후치료비는 1~11급 중상환자 중 장래 치료 필요성이 객관적으로 인정되는 경우에만 지급하고, 염좌·타박상 같은 12~14급 경상환자는 실제 쓴 치료비를 보장합니다(2026-10-25 이후 책임개시 계약부터).',
+        '2026년 9월 10일 이후 사고부터는 경상환자가 8주를 넘겨 치료하려면 치료 필요성 검토를 받아야 합니다. 임산부와 만 7세 이하 영유아는 원칙적으로 빠집니다.',
+        '운전자보험은 자동차보험과 별개 상품입니다. 벌금·형사합의금·변호사선임비처럼 자동차보험이 덮지 않는 형사·행정 비용을 다루니, 가입한 조건(지급사유·한도)을 갱신 때 함께 확인해 두세요.'
+      ],
+      todo: '내 자동차보험 갱신일과 사고일 기준 약관을 확인하세요. 사고가 나면 상대 차 보험의 약관 시작일도 봐야 합니다.'
+    },
+    {
+      status: '2027.12.31까지 · 연장 미정', cls: 'wait',
+      title: '다자녀 가구 자동차 취득세 감면, 2027년이 현행 기준 마지막 해입니다',
+      wallet: '18세 미만 자녀 2명 50%(최대 70만 원), 3명 이상 면제(최대 140만 원).',
+      points: [
+        '6인승 이하 승용차, 가구당 1대, 2027년 12월 31일까지 취득분이 대상입니다. 2028년 이후 연장 여부는 아직 정해지지 않았습니다.',
+        '다자녀 고속도로 통행료 할인(주말·공휴일 2자녀 10%·3자녀 20%, 2029년 8월 21일까지)과 KTX 다자녀 할인은 기간이 남아 있습니다.',
+        '다자녀 기준이 제도마다 다릅니다(취득세 18세 미만 2명 / 고속도로 19세 미만 2명 / KTX 25세 미만 2명). 신청해야 받는 혜택이 대부분이라 1월에 한 번 정리해 두면 편합니다.'
+      ],
+      todo: '올해 안에 차를 바꿀 계획이면 취득세 감면 신청 시점을, 내년에 바꿀 거라면 2028년 연장 여부를 확인하세요.'
+    },
+    {
+      status: '12월 31일까지 반영', cls: 'ok',
+      title: '연말정산, 보장성보험료 공제는 기본공제에 올린 사람부터 확인하세요',
+      wallet: '보장성보험료 연 100만 원 한도 세액공제 12%(장애인전용 15%).',
+      points: [
+        '부모님·자녀 명의 보장성보험료도 기본공제에 올린 사람만 공제받을 수 있습니다. 올리지 못하면 그 영수증은 공제에서 빠집니다.',
+        '2026년 귀속 연말정산은 2027년 1~2월에 하고, 12월 31일까지 쓴 돈과 12월분 보험료가 반영됩니다. 12월분이 밀리면 내년 몫으로 넘어갑니다.',
+        '신용·체크카드 대중교통 사용액의 40% 별도 세액공제는 2027년 사용분부터 없어집니다. 2026년에 쓴 교통비는 종전 규정대로 공제되니 올해 사용분은 확인해 두세요.'
+      ],
+      todo: '1월에 챙길 영수증 3종 — 보장성보험료 납입증명서, 부모님·자녀 명의 보험 증권(기본공제 여부), 카드 사용 내역.'
+    }
+  ];
+
+  function renderNewYear() {
+    const box = $('#nyCards');
+    if (!box) return;
+    box.innerHTML = NY_CARDS.map((c, i) => `
+      <article class="ny-card">
+        <div class="ny-top"><span class="no">${String(i + 1).padStart(2, '0')}</span><em class="ny-pill ${c.cls}">${esc(c.status)}</em></div>
+        <h4>${esc(c.title)}</h4>
+        <p class="ny-wallet"><span>내 지갑에는</span>${esc(c.wallet)}</p>
+        <ul class="ny-list">${c.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+        <div class="ny-todo"><b>지금 해 둘 일</b>${esc(c.todo)}</div>
+      </article>`).join('');
+  }
+
+  function nyShareLink() {
+    const base = (location.origin && location.origin !== 'null')
+      ? location.origin + location.pathname
+      : 'https://plannerday.github.io/prime227/';
+    return base + '#newyear';
+  }
+
+  function nyShareText() {
+    return [
+      '[2027년 새해 달라지는 보험 핵심 5가지]',
+      '새해 복 많이 받으세요! 내년에 달라지는 보험·보험료 관련 내용 중 꼭 알아 두시면 좋은 5가지만 추려 정리했습니다.',
+      '',
+      '1. 실손 5세대 전환 할인 — 2027년 5월 22일 신청 마감 (대상이면 3년간 보험료 50%)',
+      '2. 실손보험료 1월 갱신 — 인상 폭은 12월 말 확정 예정, 안내장 3줄부터 확인',
+      '3. 자동차보험 — 1월 1일 새 제도는 없고, 2026년 바뀐 약관이 갱신분에 적용',
+      '4. 다자녀 자동차 취득세 감면 — 2027년이 현행 기준 마지막 해 (연장 미정)',
+      '5. 연말정산 — 보장성보험료 세액공제는 기본공제에 올린 사람부터 확인',
+      '',
+      `자세히 보기 → ${nyShareLink()}`,
+      '',
+      '※ 일반 정보이며 특정 상품 권유가 아닙니다. 개별 계약·약관에 따라 다릅니다.'
+    ].join('\n');
+  }
+
+  function bindNewYear() {
+    renderNewYear();
+    const btn = $('#nyCopy');
+    if (btn) btn.addEventListener('click', async () => {
+      const ok = await copyText(nyShareText());
+      toast(ok ? '안부 톡에 보낼 문구와 링크를 복사했습니다. 카톡에 붙여 넣어 보내세요.' : '복사가 막혔습니다. 주소를 길게 눌러 복사해 주세요.', ok ? 'ok' : 'err');
+    });
+  }
+
+  function renderNyCta() {
+    const box = $('#nyCta');
+    if (!box) return;
+    const staff = state.banner || [];
+    const lead = staff.find((s) => s.role === 'branch_manager') || staff[0];
+    const hours = (state.settings && state.settings.hours) || '';
+    box.innerHTML = `
+      <div class="cl">
+        <span class="c-tag">CONSULT · 지점 설계사 ${staff.length || 5}인</span>
+        <b>우리 가족 보험에 어떻게 적용되는지 설계사에게 물어보세요</b>
+        <p>내 실손 세대와 갱신 시점, 자동차보험 만기만 알려 주시면 해당되는 것만 짚어 드립니다.</p>
+      </div>
+      <div class="acts">
+        <button class="dq-qbtn" type="button" id="nyConsult">5인 상담 연결 ${I.arrow}</button>
+        ${lead ? `<div class="dq-crow">${contactBtns(lead, 'dq-cb')}</div>` : ''}
+      </div>
+      ${lead ? `<div class="dq-ctanote" style="flex:1 1 100%">${esc(lead.name)} ${lead.role === 'branch_manager' ? '지사장' : ''} 바로 연결 · ${esc(hours)}</div>` : ''}`;
+    const b = box.querySelector('#nyConsult');
+    if (b) b.addEventListener('click', openConsultList);
+  }
+
+  /* =================================================================
      상단 메뉴 · 셀프 점검 진입은 데이터 로드와 무관하게 바로 붙입니다.
      (Supabase 연결이 느린 환경에서도 메뉴가 죽어 있지 않도록)
      ================================================================= */
@@ -1966,19 +2423,9 @@
           $('#profiles').scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
         }
-        if (key === 'selfcheck') {
-          showView('selfcheck');
-          $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' });
-          return;
-        }
-        if (key === 'silson') {
-          showView('silson');
-          $('#silson').scrollIntoView({ behavior: 'smooth', block: 'start' });
-          return;
-        }
-        if (key === 'dispute') {
-          showView('dispute');
-          $('#dispute').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (TOOL_VIEWS.indexOf(key) >= 0) {
+          showView(key);
+          $('#' + key).scrollIntoView({ behavior: 'smooth', block: 'start' });
           return;
         }
         showView('board');
@@ -1987,15 +2434,33 @@
         $('#board').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
     });
+    const claimTeaser = $('#claimTeaserBtn');
+    if (claimTeaser) claimTeaser.addEventListener('click', () => {
+      showView('claimdocs');
+      $('#claimdocs').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    const nyTeaser = $('#newYearTeaserBtn');
+    if (nyTeaser) nyTeaser.addEventListener('click', () => {
+      showView('newyear');
+      $('#newyear').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     bindSelfCheck();
     bindSilson();
     bindDispute();
     renderDq();
+    bindClaimDocs();
+    bindNewYear();
   }
 
   /* ================================================================= */
   document.addEventListener('DOMContentLoaded', () => {
     bindShell();
+    /* 공유 링크(#claimdocs · #newyear …)로 들어오면 그 화면을 바로 엽니다 */
+    const startView = (location.hash || '').replace(/^#/, '');
+    if (TOOL_VIEWS.indexOf(startView) >= 0) {
+      showView(startView, { hash: false });
+      setTimeout(() => { const el = $('#' + startView); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
+    }
     boot().then(() => {
       document.documentElement.setAttribute('data-app-ready', '1');
     }).catch((e) => {
