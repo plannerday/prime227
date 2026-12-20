@@ -371,5 +371,38 @@ window.DEMO_DATA = {
       created_at: '2026-12-11T18:05:00+09:00',
       updated_at: '2026-12-11T18:05:00+09:00'
     }
+  ],
+
+  /* ---------- 1분 간편 문의함 (데모 모드 기본값) ----------
+     로그인한 직원의 '문의함'에서 목록·상태(접수 → 답변완료)를 바로 볼 수 있습니다. */
+  inquiries: [
+    {
+      id: 'inq-demo-1',
+      topic: '실비·청구 서류',
+      nickname: '김*연',
+      content: '백내장 수술을 받았는데 실손 청구할 때 병원에서 어떤 서류부터 떼야 하나요?',
+      contact_type: 'kakao',
+      contact_value: 'kakao_demo01',
+      status: '접수',
+      memo: '',
+      created_at: '2026-12-20T09:10:00+09:00',
+      updated_at: '2026-12-20T09:10:00+09:00',
+      handled_at: null,
+      handled_by: null
+    },
+    {
+      id: 'inq-demo-2',
+      topic: '2027 보험 변경점',
+      nickname: '',
+      content: '2027년부터 실손 전환 할인은 언제까지 신청해야 하나요? 5세대로 바꿀지 고민 중입니다.',
+      contact_type: 'email',
+      contact_value: 'demo@example.com',
+      status: '답변완료',
+      memo: '',
+      created_at: '2026-12-19T14:22:00+09:00',
+      updated_at: '2026-12-19T15:01:00+09:00',
+      handled_at: '2026-12-19T15:01:00+09:00',
+      handled_by: 'staff-kim'
+    }
   ]
 };

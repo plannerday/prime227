@@ -32,6 +32,7 @@
       <button type="button" class="nav-qc" data-nav="selfcheck">내 보험 셀프 점검<i aria-hidden="true">1분</i></button>
       <button type="button" class="nav-qc" data-nav="claimdocs">청구 서류 찾기<i aria-hidden="true">상황별</i></button>
       <button type="button" class="nav-qc" data-nav="newyear">2027 새해 보험<i aria-hidden="true">NEW</i></button>
+      <button type="button" class="nav-qc" data-nav="inquiry">1분 간편 문의<i aria-hidden="true">NEW</i></button>
       <button type="button" data-nav="about">지점 소개</button>
     </nav>
 
@@ -56,6 +57,14 @@
         <button class="sreset" id="searchReset" type="button">검색어 지우기</button>
 
         <div class="tabs" id="tabs" role="tablist" aria-label="카테고리"><!-- JS --></div>
+
+        <button class="hero-inq" type="button" id="heroInquiryBtn">
+          <span class="hi-tag">1분 간편 문의</span>
+          <span class="hi-txt"><b>전화번호 없이</b> 궁금한 점만 1~2줄 남기면 확인 후 답변드립니다</span>
+          <span class="hi-go">문의하기
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </span>
+        </button>
       </div>
 
       <aside class="hero-r" aria-label="지점 현황">
@@ -490,6 +499,101 @@
         <b>준법 안내 —</b> 본 안내는 2026년 12월 19일까지 공표된 제도·약관 개정 자료를 고객 눈높이로 정리한 일반 정보이며, 특정 상품의 모집·권유·광고가 아닙니다. 제도 시행일·인상 폭·감면 기준은 정부·국회·보험사 공지에 따라 달라질 수 있고, 실제 보험료와 보장 내용은 가입한 계약의 약관과 증권에 따릅니다. 전환·해지·가입 여부는 본인의 의료 이용과 보험금 수령 내역을 확인한 뒤 보험사 상담을 통해 결정하시기 바랍니다.
       </p>
       <p class="dq-src">근거(기준일 2026.12.19): 금융위원회·금융감독원 「5세대 실손의료보험 출시」(2026.5.5)·「실손보험 계약전환 할인·선택형 할인특약」(2026.11.19) · 금융위원회 「보험 판매수수료 제도 개편」(2026.11.26) · 금융감독원 「보험약관 개선방안」(2026.12.7) · 자동차손해배상 보장법 시행령 제11조의2(2026.9.10 시행) · 행정안전부 「다자녀가구 자동차취득세 감면」·지방세특례제한법 제22조의2 · 소득세법 제59조의4 · 기획재정부 2026년 세제개편안(2026.12.2 국회 통과) · 언론 보도(2026.12.3~15). 인상 폭 등 12월 말 발표 예정 수치는 확정 전입니다.</p>
+    </div>
+  </section>
+
+  <!-- ============================ 1분 간편 문의함 ============================ -->
+  <section class="sec iq" id="inquiry" hidden>
+    <div class="shead">
+      <div class="l"><span class="srule" aria-hidden="true"></span><h2>1분 간편 문의함</h2><span class="cnt">전화번호 없이 · 1분</span></div>
+      <div class="r desc">카톡 ID 또는 이메일만 남기면 <b>확인 후 답변</b>드립니다 · 전화번호는 받지 않습니다</div>
+    </div>
+
+    <div class="iq-wrap">
+      <!-- ---------- 직원 전용: 들어온 문의 목록 ---------- -->
+      <div class="iq-inbox" id="iqInbox" hidden><!-- JS --></div>
+
+      <!-- ---------- 고객용: 1분 간편 문의 입력 ---------- -->
+      <div class="iq-form" id="iqFormBox">
+        <div class="iq-head">
+          <span class="qc-no">QUICK INQUIRY · 1분</span>
+          <h3>궁금한 점만 1~2줄 남겨 주세요</h3>
+          <p>전화번호 없이 <b>카톡 ID 또는 이메일</b>을 남기면 지점 설계사가 확인 후 답변드립니다. 입력한 내용은 문의 응대 목적으로만 사용됩니다.</p>
+        </div>
+
+        <form id="iqForm" novalidate>
+          <div class="iq-block">
+            <div class="iq-label">1. 관심 분야 <em>필수</em></div>
+            <div class="iq-topics" id="iqTopics" role="radiogroup" aria-label="관심 분야">
+              <label class="iq-topic">
+                <input type="radio" name="iqTopic" value="실비·청구 서류">
+                <span><b>실비·청구 서류</b><em>실손 청구·필요 서류</em></span>
+              </label>
+              <label class="iq-topic">
+                <input type="radio" name="iqTopic" value="자동차·운전자">
+                <span><b>자동차·운전자</b><em>사고 보상·운전자보험</em></span>
+              </label>
+              <label class="iq-topic">
+                <input type="radio" name="iqTopic" value="2027 보험 변경점">
+                <span><b>2027 보험 변경점</b><em>새해 달라지는 제도</em></span>
+              </label>
+              <label class="iq-topic">
+                <input type="radio" name="iqTopic" value="보장 점검">
+                <span><b>보장 점검</b><em>내 보험 점검·갈아타기</em></span>
+              </label>
+              <label class="iq-topic">
+                <input type="radio" name="iqTopic" value="기타">
+                <span><b>기타</b><em>그 밖의 궁금한 점</em></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="iq-block">
+            <div class="iq-label">2. 궁금한 내용 <em>필수</em> <span class="iq-count" id="iqCount">0 / 300</span></div>
+            <textarea class="ta" id="iqContent" rows="3" maxlength="300" placeholder="예) 백내장 수술 실손 청구할 때 병원에서 어떤 서류부터 떼야 하나요?"></textarea>
+            <p class="iq-help">1~2줄이면 충분합니다. 이름·주민번호·계약번호 같은 민감한 정보는 적지 마세요.</p>
+          </div>
+
+          <div class="iq-block iq-block-2">
+            <div>
+              <div class="iq-label">3. 닉네임 <span class="iq-opt">선택</span></div>
+              <input class="inp" id="iqNickname" type="text" maxlength="20" autocomplete="nickname" placeholder="예) 김*연 · 안 적어도 됩니다">
+            </div>
+            <div>
+              <div class="iq-label">4. 답변 받을 연락처 <span class="iq-opt">선택 · 카톡 ID 또는 이메일</span></div>
+              <div class="iq-contact">
+                <select class="sel" id="iqContactType" aria-label="연락처 종류">
+                  <option value="none">연락처 안 남김</option>
+                  <option value="kakao">카톡 ID</option>
+                  <option value="email">이메일</option>
+                </select>
+                <input class="inp" id="iqContactValue" type="text" maxlength="100" placeholder="연락처 종류를 먼저 골라 주세요" disabled>
+              </div>
+            </div>
+          </div>
+          <p class="iq-help iq-help-contact">전화번호는 받지 않습니다. 답변을 받고 싶을 때만 카톡 ID나 이메일 중 하나를 남겨 주세요.</p>
+
+          <div class="err" id="iqErr" role="alert"></div>
+
+          <div class="qc-foot iq-foot">
+            <p class="qc-mini">접수된 문의는 지점 설계사가 확인 후 남겨 주신 카톡 ID·이메일로 답변드립니다. 답변까지 조금 시간이 걸릴 수 있습니다.</p>
+            <button class="qc-btn" type="submit" id="iqSubmit">문의 접수하기
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+        </form>
+
+        <div class="iq-done" id="iqDone" hidden>
+          <div class="iq-done-ic" aria-hidden="true">✓</div>
+          <h3>문의가 접수되었습니다</h3>
+          <p id="iqDoneMsg">지점 설계사가 확인 후 답변드립니다.</p>
+          <button class="qc-btn" type="button" id="iqAgain">새 문의 남기기</button>
+        </div>
+      </div>
+
+      <p class="dq-comp">
+        <b>개인정보 안내 —</b> 1분 간편 문의함은 답변을 위해 <b>연락처(카톡 ID 또는 이메일, 선택)</b>, <b>닉네임(선택)</b>, 관심 분야, 문의 내용을 수집·이용합니다. 전화번호·주민등록번호·계약번호 등 민감한 개인정보는 입력하지 마세요. 접수된 문의는 직원만 확인할 수 있으며, 답변 완료 후에는 관련 법령이 정한 보존 기간 외에는 지체 없이 파기합니다. 문의 내용은 정보 제공 목적의 안내이며 특정 상품의 모집·권유가 아닙니다.
+      </p>
     </div>
   </section>
 </main>

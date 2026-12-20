@@ -25,6 +25,11 @@
     if (isNaN(d)) return '';
     return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`;
   };
+  const fmtDateTime = (iso) => {
+    const d = new Date(iso);
+    if (isNaN(d)) return '';
+    return `${d.getMonth() + 1}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
 
   /* ------------------------------------------------------------- 아이콘 */
   const I = {
@@ -65,15 +70,18 @@
     q: '',
     sort: 'recent',
     session: null,
-    view: 'board',    // 'board' | 'selfcheck' | 'silson' | 'dispute' | 'claimdocs' | 'newyear'
+    view: 'board',    // 'board' | 'selfcheck' | 'silson' | 'dispute' | 'claimdocs' | 'newyear' | 'inquiry'
     qcStep: 1,
     sl: { gen: 0, prem: 0, freq: 'low' },
     dq: { cat: '전체', q: '', open: null },
-    cd: { key: null }   // 상황별 청구 서류 찾기 — 선택한 상황
+    cd: { key: null },  // 상황별 청구 서류 찾기 — 선택한 상황
+    inquiries: [],      // 1분 간편 문의함 — 직원 로그인 시에만 로드
+    iqFilter: 'all',    // 문의함 필터: all | 접수 | 답변완료
+    iqLoadError: ''
   };
 
   /* 도구(섹션)로 전환되는 뷰 목록 */
-  const TOOL_VIEWS = ['selfcheck', 'silson', 'dispute', 'claimdocs', 'newyear'];
+  const TOOL_VIEWS = ['selfcheck', 'silson', 'dispute', 'claimdocs', 'newyear', 'inquiry'];
 
   /* ------------------------------------------------------------- 토스트 */
   let toastTimer = [];
@@ -204,19 +212,27 @@
   }
 
   async function reloadData() {
-    /* 설정·직원·작성자·게시글을 한 번에 요청해서 첫 화면이 느려지지 않게 합니다 */
-    const [settings, banner, all, posts] = await Promise.all([
+    /* 설정·직원·작성자·게시글(+직원이면 문의함)을 한 번에 요청해서 첫 화면이 느려지지 않게 합니다 */
+    const [settings, banner, all, posts, inquiries] = await Promise.all([
       DB.getSettings(),
       DB.getStaff(),
       DB.getAuthors(),
-      DB.listPosts({ includePrivate: DB.isStaff(), sort: 'recent' })
+      DB.listPosts({ includePrivate: DB.isStaff(), sort: 'recent' }),
+      DB.isStaff()
+        ? DB.listInquiries()
+            .then((rows) => { state.iqLoadError = ''; return rows; })
+            .catch((e) => { console.warn('[inquiries] 목록 조회 실패', e); state.iqLoadError = (e && e.message) || '조회 실패'; return []; })
+        : Promise.resolve([])
     ]);
     state.settings = settings;
     state.banner = banner;
     state.all = all;
     state.posts = posts;
+    state.inquiries = inquiries;
     renderAll();
     renderTexts();
+    renderAuth();
+    renderInquiry();
   }
 
   /* =================================================================
@@ -266,14 +282,16 @@
     const s = state.session;
     if (s && DB.isStaff()) {
       const role = s.role;
+      const pending = state.inquiries.filter((x) => x.status === '접수').length;
       area.innerHTML = `
         <div class="hd-row hd-user">
           <span class="hd-who"><span class="role-hide">${esc(s.name || '직원')}</span><em>${esc(DB.roleLabel(role))}</em></span>
+          <button class="btn-ghost btn-inbox" id="inboxBtn" type="button">문의함${pending ? ` <em>${pending}</em>` : ''}</button>
           <button class="btn-write" id="writeBtn" type="button">${I.plus}글쓰기</button>
           ${DB.isManager() ? `<button class="btn-ghost" id="settingsBtn" type="button">설정</button>` : ''}
           <button class="btn-ghost" id="logoutBtn" type="button">로그아웃</button>
         </div>
-        <span class="hd-cap">${esc(DB.roleLabel(role))} 계정으로 로그인됨 · 🔒 대외비 글 열람 가능</span>`;
+        <span class="hd-cap">${esc(DB.roleLabel(role))} 계정으로 로그인됨 · 🔒 대외비 · 간편 문의 확인 가능</span>`;
     } else {
       area.innerHTML = `
         <div class="hd-row">
@@ -320,11 +338,15 @@
     });
     $('#openChatAll').addEventListener('click', openConsultList);
     document.addEventListener('click', (e) => {
-      // 로그인 / 글쓰기 / 설정 / 로그아웃 (헤더는 매번 다시 그려지므로 위임)
+      // 로그인 / 글쓰기 / 설정 / 로그아웃 / 문의함 (헤더는 매번 다시 그려지므로 위임)
       if (e.target.closest('#loginBtn')) openLogin();
       else if (e.target.closest('#writeBtn')) openWrite();
       else if (e.target.closest('#settingsBtn')) openSettings();
       else if (e.target.closest('#logoutBtn')) doLogout();
+      else if (e.target.closest('#inboxBtn')) {
+        showView('inquiry');
+        $('#inquiry').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     });
     // 설계사 카드 클릭 → 프로필
     $('#staffCards').addEventListener('click', (e) => {
@@ -638,7 +660,7 @@
     if (board) board.hidden = isTool;
     if (teaser) teaser.hidden = isTool;
     if (quick) quick.hidden = isTool;
-    const secs = { selfcheck: '#selfcheck', silson: '#silson', dispute: '#dispute', claimdocs: '#claimdocs', newyear: '#newyear' };
+    const secs = { selfcheck: '#selfcheck', silson: '#silson', dispute: '#dispute', claimdocs: '#claimdocs', newyear: '#newyear', inquiry: '#inquiry' };
     Object.keys(secs).forEach((k) => {
       const el = $(secs[k]);
       if (el) el.hidden = k !== name;
@@ -2410,6 +2432,226 @@
   }
 
   /* =================================================================
+     1분 간편 문의함 — 고객 접수 폼 + 직원 전용 문의함
+     · 고객(비로그인 포함): 관심 분야·내용·닉네임(선택)·연락처(선택) → anon INSERT
+     · 직원 로그인: 들어온 문의 목록·상태(접수 → 답변완료)
+     ================================================================= */
+  const IQ_TOPIC_LABEL = {
+    kakao: '카톡 ID',
+    email: '이메일'
+  };
+
+  function iqSyncContact() {
+    const type = $('#iqContactType').value;
+    const inp = $('#iqContactValue');
+    if (!inp) return;
+    inp.disabled = type === 'none';
+    if (type === 'none') {
+      inp.value = '';
+      inp.type = 'text';
+      inp.placeholder = '연락처 종류를 먼저 골라 주세요';
+    } else if (type === 'kakao') {
+      inp.type = 'text';
+      inp.placeholder = '예) kakaoid (오픈채팅 프로필 ID)';
+    } else {
+      inp.type = 'email';
+      inp.placeholder = '예) name@example.com';
+    }
+  }
+
+  function iqContactOf(i) {
+    if (i.contact_type === 'kakao' || i.contact_type === 'email') {
+      if (!i.contact_value) return null;
+      return { type: i.contact_type, label: IQ_TOPIC_LABEL[i.contact_type], value: i.contact_value };
+    }
+    return null;
+  }
+
+  function renderInbox() {
+    const box = $('#iqInbox');
+    if (!box) return;
+    const all = state.inquiries || [];
+    const pending = all.filter((x) => x.status === '접수').length;
+    const done = all.filter((x) => x.status === '답변완료').length;
+    const filter = state.iqFilter || 'all';
+    const list = filter === 'all' ? all : all.filter((x) => x.status === filter);
+    const fbtn = (k, label, n) => `<button type="button" class="iq-fbtn${filter === k ? ' on' : ''}" data-iq-filter="${k}">${label} ${n}</button>`;
+    const cards = list.map((i) => {
+      const c = iqContactOf(i);
+      const isDone = i.status === '답변완료';
+      return `<article class="iq-card${isDone ? ' done' : ''}" data-iq-id="${esc(i.id)}">
+        <div class="iq-card-top">
+          <span class="iq-status${isDone ? ' done' : ''}">${esc(i.status)}</span>
+          <span class="iq-topic-chip">${esc(i.topic)}</span>
+          <span class="iq-who">${esc(i.nickname || '닉네임 없음')}</span>
+          <span class="iq-time">문의 ${esc(fmtDateTime(i.created_at))}${isDone && i.handled_at ? ` · 처리 ${esc(fmtDateTime(i.handled_at))}` : ''}</span>
+        </div>
+        <p class="iq-body">${esc(i.content)}</p>
+        <div class="iq-meta">
+          ${c
+            ? `<span><b>${esc(c.label)}</b> <span class="iq-contact-val">${esc(c.value)}</span></span>
+               <button type="button" class="iq-copy" data-iq-copy="${esc(c.value)}">복사</button>`
+            : `<span class="none"><b>연락처</b> 남기지 않음 · 고객이 남긴 연락처가 없습니다</span>`}
+        </div>
+        <div class="iq-card-foot">
+          ${c && c.type === 'email' ? `<a class="iq-copy" href="mailto:${esc(c.value)}">메일 답장 쓰기</a>` : ''}
+          ${c && c.type === 'kakao' ? `<span class="iq-note" style="margin:0;flex:1">오픈채팅에서 카톡 ID로 찾아 답변해 주세요.</span>` : ''}
+          ${isDone
+            ? `<button type="button" class="iq-act line" data-iq-status="접수">접수로 되돌리기</button>`
+            : `<button type="button" class="iq-act primary" data-iq-status="답변완료">답변완료로 바꾸기</button>`}
+        </div>
+      </article>`;
+    }).join('');
+
+    box.innerHTML = `
+      <div class="iq-inbox-head">
+        <div>
+          <span class="qc-no">STAFF · 문의함</span>
+          <h3>들어온 간편 문의 <span class="cnt2">접수 대기 ${pending} · 답변완료 ${done}</span></h3>
+          <p class="iq-inbox-sub">고객이 남긴 카톡 ID·이메일로 답변한 뒤 <b>답변완료</b>로 바꿔 주세요. 고객 화면의 입력 폼은 로그아웃하면 보입니다.</p>
+        </div>
+        <div class="iq-inbox-tools">
+          ${fbtn('all', '전체', all.length)}
+          ${fbtn('접수', '접수', pending)}
+          ${fbtn('답변완료', '답변완료', done)}
+          <button type="button" class="iq-refresh" id="iqRefresh">새로고침</button>
+        </div>
+      </div>
+      ${state.iqLoadError && !all.length
+        ? `<div class="iq-empty"><b>문의함을 불러오지 못했습니다</b>${esc(state.iqLoadError)}</div>`
+        : list.length
+          ? `<div class="iq-list">${cards}</div>`
+          : `<div class="iq-empty"><b>${filter === 'all' ? '아직 들어온 간편 문의가 없습니다' : '‘' + esc(filter) + '’ 상태의 문의가 없습니다'}</b>고객이 1분 간편 문의함으로 남긴 문의가 이곳에 표시됩니다.</div>`}
+      <p class="iq-note">※ 답변은 고객이 남긴 카톡 ID 또는 이메일로 보내 주세요. 전화번호는 수집하지 않습니다.</p>`;
+  }
+
+  function renderInquiry() {
+    const formBox = $('#iqFormBox');
+    const inbox = $('#iqInbox');
+    if (!formBox || !inbox) return;
+    const staff = DB.isStaff();
+    formBox.hidden = staff;
+    inbox.hidden = !staff;
+    if (staff) renderInbox();
+  }
+
+  function bindInquiry() {
+    const form = $('#iqForm');
+    if (!form) return;
+    const content = $('#iqContent');
+    const count = $('#iqCount');
+    const submitBtn = $('#iqSubmit');
+    const submitHtml = submitBtn ? submitBtn.innerHTML : '문의 접수하기';
+
+    content.addEventListener('input', () => { count.textContent = `${content.value.length} / 300`; });
+    form.addEventListener('change', (e) => {
+      if (e.target && e.target.name === 'iqTopic') {
+        $$('#iqTopics .iq-topic').forEach((l) => l.classList.toggle('on', l.contains(e.target) && e.target.checked));
+      }
+    });
+    $('#iqContactType').addEventListener('change', iqSyncContact);
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const err = $('#iqErr');
+      err.classList.remove('on'); err.textContent = '';
+      const fail = (msg) => { err.textContent = msg; err.classList.add('on'); };
+      const topicEl = form.querySelector('input[name="iqTopic"]:checked');
+      const topic = topicEl ? topicEl.value : '';
+      const contentVal = content.value.trim();
+      const nickname = $('#iqNickname').value.trim();
+      const ctype = $('#iqContactType').value;
+      const cval = $('#iqContactValue').value.trim();
+
+      if (!topic) { fail('관심 분야를 하나 골라 주세요.'); $('#iqTopics').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+      if (contentVal.length < 2) { fail('궁금한 내용을 2자 이상 적어 주세요.'); content.focus(); return; }
+      if (ctype === 'kakao' && (cval.length < 2 || /\s/.test(cval))) { fail('카톡 ID를 입력하거나, 연락처를 받지 않으려면 ‘연락처 안 남김’을 골라 주세요.'); $('#iqContactValue').focus(); return; }
+      if (ctype === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cval)) { fail('이메일 주소 형식을 확인해 주세요. (예: name@example.com)'); $('#iqContactValue').focus(); return; }
+
+      submitBtn.disabled = true; submitBtn.textContent = '접수 중…';
+      try {
+        await DB.createInquiry({
+          topic, nickname, content: contentVal,
+          contact_type: ctype,
+          contact_value: ctype === 'none' ? '' : cval
+        });
+        form.reset();
+        $$('#iqTopics .iq-topic').forEach((l) => l.classList.remove('on'));
+        count.textContent = '0 / 300';
+        iqSyncContact();
+        const doneMsg = ctype === 'none'
+          ? '답변을 받을 연락처를 남기지 않으셨습니다. 답변을 원하시면 다음 문의 때 카톡 ID나 이메일을 함께 남겨 주세요.'
+          : `답변은 남겨 주신 <b>${IQ_TOPIC_LABEL[ctype]}</b> <b>${esc(cval)}</b>로 드립니다.`;
+        $('#iqDoneMsg').innerHTML = `‘${esc(topic)}’ 문의를 남겨 주셨습니다.<br>${doneMsg}`;
+        form.hidden = true;
+        $('#iqDone').hidden = false;
+        toast('문의가 접수되었습니다.', 'ok');
+        if (DB.isStaff()) await reloadData();
+      } catch (ex2) {
+        console.error('[inquiry] 접수 실패', ex2);
+        const msg = (ex2 && ex2.code === 'PGRST205')
+          ? '문의 접수 저장소가 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.'
+          : '문의를 접수하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+        fail(msg);
+      } finally {
+        submitBtn.disabled = false; submitBtn.innerHTML = submitHtml;
+      }
+    });
+
+    $('#iqAgain').addEventListener('click', () => {
+      $('#iqDone').hidden = true;
+      form.hidden = false;
+      if (DB.isStaff()) { renderInquiry(); return; }
+      content.focus();
+    });
+
+    const inbox = $('#iqInbox');
+    inbox.addEventListener('click', async (e) => {
+      const f = e.target.closest('[data-iq-filter]');
+      if (f) { state.iqFilter = f.dataset.iqFilter; renderInbox(); return; }
+      if (e.target.closest('#iqRefresh')) {
+        if (!DB.isStaff()) return;
+        await reloadData();
+        toast('문의함을 새로고침했습니다.', 'ok');
+        return;
+      }
+      const cp = e.target.closest('[data-iq-copy]');
+      if (cp) {
+        const ok = await copyText(cp.dataset.iqCopy);
+        toast(ok ? '연락처를 복사했습니다.' : '복사하지 못했습니다. 길게 눌러 복사해 주세요.', ok ? 'ok' : 'err');
+        return;
+      }
+      const st = e.target.closest('[data-iq-status]');
+      if (st) {
+        const card = st.closest('[data-iq-id]');
+        if (!card) return;
+        const id = card.dataset.iqId;
+        const next = st.dataset.iqStatus;
+        st.disabled = true;
+        try {
+          await DB.updateInquiryStatus(id, next);
+          const item = state.inquiries.find((x) => x.id === id);
+          if (item) {
+            item.status = next;
+            item.updated_at = new Date().toISOString();
+            item.handled_at = next === '답변완료' ? item.updated_at : null;
+          }
+          renderInquiry();
+          renderAuth();
+          toast(next === '답변완료' ? '문의를 답변완료로 바꿨습니다.' : '문의를 접수 상태로 되돌렸습니다.', 'ok');
+        } catch (ex3) {
+          console.error('[inquiry] 상태 변경 실패', ex3);
+          toast('상태를 바꾸지 못했습니다. ' + (ex3.message || ''), 'err');
+          renderInbox();
+        }
+      }
+    });
+
+    iqSyncContact();
+    renderInquiry();
+  }
+
+  /* =================================================================
      상단 메뉴 · 셀프 점검 진입은 데이터 로드와 무관하게 바로 붙입니다.
      (Supabase 연결이 느린 환경에서도 메뉴가 죽어 있지 않도록)
      ================================================================= */
@@ -2426,6 +2668,7 @@
         if (TOOL_VIEWS.indexOf(key) >= 0) {
           showView(key);
           $('#' + key).scrollIntoView({ behavior: 'smooth', block: 'start' });
+          if (key === 'inquiry') renderInquiry();
           return;
         }
         showView('board');
@@ -2433,6 +2676,12 @@
         renderAll();
         $('#board').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
+    });
+    const heroInquiry = $('#heroInquiryBtn');
+    if (heroInquiry) heroInquiry.addEventListener('click', () => {
+      showView('inquiry');
+      renderInquiry();
+      $('#inquiry').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     const claimTeaser = $('#claimTeaserBtn');
     if (claimTeaser) claimTeaser.addEventListener('click', () => {
@@ -2450,6 +2699,7 @@
     renderDq();
     bindClaimDocs();
     bindNewYear();
+    bindInquiry();
   }
 
   /* ================================================================= */

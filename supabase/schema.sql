@@ -352,3 +352,89 @@ values (
 -- select role, name, show_in_banner, sort_order from public.profiles order by sort_order;
 -- select count(*) filter (where is_private) as 대외비, count(*) filter (where not is_private) as 공개 from public.posts;
 -- select tablename, policyname, cmd from pg_policies where schemaname = 'public' order by tablename, cmd;
+
+-- ---------------------------------------------------------------------
+-- 11. 1분 간편 문의함 — public.inquiries
+--     (2026-12-20 추가. 이미 운영 중인 DB에는 2026-12-20-inquiries.sql만 별도로 실행)
+-- ---------------------------------------------------------------------
+create extension if not exists pgcrypto;
+
+create table if not exists public.inquiries (
+  id            uuid primary key default gen_random_uuid(),
+  topic         text not null default '기타'
+                  check (topic in ('실비·청구 서류', '자동차·운전자', '2027 보험 변경점', '보장 점검', '기타')),
+  nickname      text not null default '' check (char_length(nickname) <= 30),
+  content       text not null check (char_length(content) between 2 and 500),
+  contact_type  text not null default 'none'
+                  check (contact_type in ('none', 'kakao', 'email')),
+  contact_value text not null default '' check (char_length(contact_value) <= 120),
+  status        text not null default '접수' check (status in ('접수', '답변완료')),
+  memo          text not null default '' check (char_length(memo) <= 500),
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  handled_at    timestamptz,
+  handled_by    uuid references public.profiles (id) on delete set null
+);
+
+create index if not exists inquiries_created_idx on public.inquiries (created_at desc);
+create index if not exists inquiries_status_idx  on public.inquiries (status);
+
+alter table public.inquiries enable row level security;
+
+drop policy if exists "inquiries_insert_anyone" on public.inquiries;
+create policy "inquiries_insert_anyone"
+  on public.inquiries for insert
+  to anon, authenticated
+  with check (
+    status = '접수'
+    and memo = ''
+    and handled_at is null
+    and handled_by is null
+    and char_length(content) between 2 and 500
+    and (
+      (contact_type = 'none'  and contact_value = '')
+      or (contact_type in ('kakao', 'email') and char_length(contact_value) between 2 and 120)
+    )
+  );
+
+drop policy if exists "inquiries_select_staff" on public.inquiries;
+create policy "inquiries_select_staff"
+  on public.inquiries for select
+  to authenticated
+  using (public.is_staff());
+
+drop policy if exists "inquiries_update_staff" on public.inquiries;
+create policy "inquiries_update_staff"
+  on public.inquiries for update
+  to authenticated
+  using (public.is_staff())
+  with check (public.is_staff() and status in ('접수', '답변완료'));
+
+drop policy if exists "inquiries_delete_manager" on public.inquiries;
+create policy "inquiries_delete_manager"
+  on public.inquiries for delete
+  to authenticated
+  using (public.is_manager());
+
+create or replace function public.guard_inquiry_update()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.updated_at := now();
+  if new.status = '답변완료' and coalesce(old.status, '') <> '답변완료' then
+    new.handled_at := now();
+    new.handled_by := auth.uid();
+  elsif new.status = '접수' then
+    new.handled_at := null;
+    new.handled_by := null;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists guard_inquiry_update_trg on public.inquiries;
+create trigger guard_inquiry_update_trg
+  before update on public.inquiries
+  for each row execute function public.guard_inquiry_update();
+
+grant insert on public.inquiries to anon, authenticated;
+grant select, update, delete on public.inquiries to authenticated;
+grant all on public.inquiries to service_role;

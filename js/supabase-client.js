@@ -20,6 +20,7 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
     settings: 'p227.settings',
     staff: 'p227.staff',
     posts: 'p227.posts',
+    inquiries: 'p227.inquiries',
     session: 'p227.session',
     seeded: 'p227.seeded.v1'
   };
@@ -54,10 +55,11 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       this.write(K.settings, DEMO.settings);
       this.write(K.staff, DEMO.staff);
       this.write(K.posts, DEMO.posts);
+      this.write(K.inquiries, DEMO.inquiries || []);
       localStorage.setItem(K.seeded, 'yes');
     },
     reset() {
-      [K.settings, K.staff, K.posts, K.session, K.seeded].forEach((k) => localStorage.removeItem(k));
+      [K.settings, K.staff, K.posts, K.inquiries, K.session, K.seeded].forEach((k) => localStorage.removeItem(k));
     }
   };
 
@@ -382,6 +384,86 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
         return true;
       }
       const { error } = await this.client.from('posts').delete().eq('id', id);
+      if (error) throw error;
+      return true;
+    },
+
+    /* ---------------- 1분 간편 문의함 ----------------
+       · createInquiry        : 고객(비로그인 포함) 접수 — anon INSERT
+       · listInquiries        : 직원만 전체 조회
+       · updateInquiryStatus  : 직원만 상태 변경(접수 ↔ 답변완료)
+       · deleteInquiry        : 지사장·관리자만(스팸·테스트 정리) */
+    async createInquiry(input) {
+      const now = new Date().toISOString();
+      const contactType = ['none', 'kakao', 'email'].indexOf(input.contact_type) >= 0 ? input.contact_type : 'none';
+      const row = {
+        topic: input.topic,
+        nickname: String(input.nickname || '').trim().slice(0, 30),
+        content: String(input.content || '').trim().slice(0, 500),
+        contact_type: contactType,
+        contact_value: contactType === 'none' ? '' : String(input.contact_value || '').trim().slice(0, 120)
+      };
+      if (this.mode === 'demo') {
+        const list = store.read(K.inquiries, DEMO.inquiries || []);
+        const item = Object.assign({
+          id: 'inq-' + Date.now(),
+          status: '접수', memo: '',
+          created_at: now, updated_at: now, handled_at: null, handled_by: null
+        }, row);
+        list.unshift(item);
+        if (!store.write(K.inquiries, list)) throw new Error('브라우저 저장 공간이 부족해 문의를 저장하지 못했습니다.');
+        return item;
+      }
+      /* anon에게 SELECT 권한은 없으므로 RETURNING 없이 INSERT만 합니다. */
+      const { error } = await this.client.from('inquiries').insert(row);
+      if (error) throw error;
+      return true;
+    },
+
+    async listInquiries() {
+      if (this.mode === 'demo') {
+        const list = store.read(K.inquiries, DEMO.inquiries || []);
+        return list.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      }
+      if (!this.isStaff()) throw new Error('직원만 문의함을 볼 수 있습니다.');
+      const { data, error } = await this.client.from('inquiries')
+        .select('id,topic,nickname,content,contact_type,contact_value,status,memo,created_at,updated_at,handled_at,handled_by')
+        .order('created_at', { ascending: false })
+        .limit(300);
+      if (error) throw error;
+      return data || [];
+    },
+
+    async updateInquiryStatus(id, status) {
+      if (['접수', '답변완료'].indexOf(status) < 0) throw new Error('알 수 없는 처리 상태입니다.');
+      if (this.mode === 'demo') {
+        const list = store.read(K.inquiries, DEMO.inquiries || []);
+        const item = list.find((x) => x.id === id);
+        if (!item) throw new Error('문의를 찾을 수 없습니다.');
+        item.status = status;
+        item.updated_at = new Date().toISOString();
+        item.handled_at = status === '답변완료' ? item.updated_at : null;
+        if (!store.write(K.inquiries, list)) throw new Error('변경 내용을 저장하지 못했습니다.');
+        return item;
+      }
+      if (!this.isStaff()) throw new Error('직원만 문의 상태를 바꿀 수 있습니다.');
+      const { data, error } = await this.client.from('inquiries')
+        .update({ status })
+        .eq('id', id)
+        .select()
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+
+    async deleteInquiry(id) {
+      if (this.mode === 'demo') {
+        const list = store.read(K.inquiries, DEMO.inquiries || []).filter((x) => x.id !== id);
+        if (!store.write(K.inquiries, list)) throw new Error('삭제 내용을 저장하지 못했습니다.');
+        return true;
+      }
+      if (!this.isManager()) throw new Error('지사장 또는 관리자만 문의를 삭제할 수 있습니다.');
+      const { error } = await this.client.from('inquiries').delete().eq('id', id);
       if (error) throw error;
       return true;
     },
