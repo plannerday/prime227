@@ -188,21 +188,32 @@
      데이터 로드
      ================================================================= */
   async function boot() {
+    /* 데이터 로드를 기다리지 않고 먼저 붙입니다 — Supabase가 느리거나 첫 조회가 실패해도
+       로그인/로그아웃·검색·탭 버튼이 죽어 있지 않도록 */
+    bindStatic();
     await DB.init();
     state.session = DB.getSession();
     $('#demoTag').hidden = DB.mode !== 'demo';
-    await reloadData();
+    try {
+      await reloadData();
+    } catch (e) {
+      console.error('[boot] 데이터 로드 실패', e);
+      toast('일부 정보를 불러오지 못했습니다. 새로고침해 주세요.', 'err');
+    }
     renderAuth();
     renderStaff();
     renderDqCta();
     renderCdCta();
     renderNyCta();
     renderTexts();
-    bindStatic();
     DB.onAuth(async (sess) => {
       state.session = sess;
       renderAuth();
-      await reloadData();
+      try {
+        await reloadData();
+      } catch (e) {
+        console.error('[auth] 데이터 새로고침 실패', e);
+      }
       renderStaff();
       renderDqCta();
       renderCdCta();
@@ -1818,12 +1829,28 @@
 
   async function doLogout() {
     modalViews.length = 0; paintModal();
-    await DB.signOut();
+    /* ① 누르는 즉시 방문자 화면으로 바꿔 반응이 바로 보이게 합니다 */
     state.session = null;
+    state.inquiries = [];
     renderAuth();
-    await reloadData();
-    renderStaff();
     toast('로그아웃했습니다. 방문자 화면으로 돌아갑니다.');
+    /* ② 이 기기의 세션·토큰을 정리합니다(서버 응답을 기다리지 않음). DB.onAuth 리스너도 새로고침합니다 */
+    try {
+      await DB.signOut();
+    } catch (e) {
+      console.error('[logout] 세션 정리 중 오류', e);
+    }
+    renderAuth();
+    try {
+      await reloadData();
+      renderStaff();
+      renderDqCta();
+      renderCdCta();
+      renderNyCta();
+      renderTexts();
+    } catch (e) {
+      console.error('[logout] 데이터 새로고침 실패', e);
+    }
   }
 
   /* =================================================================

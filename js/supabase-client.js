@@ -71,6 +71,7 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
     client: null,        // supabase-js 인스턴스 (live 모드)
     session: null,       // { id, name, role, title, specialty, email }
     _authListeners: [],
+    _authEpoch: 0,       // 로그인/로그아웃마다 증가 — 뒤늦게 끝난 프로필 조회가 상태를 되살리지 못하게 함
 
     /* ---------------- 초기화 ---------------- */
     async init() {
@@ -83,10 +84,25 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
           this.mode = 'live';
           const { data } = await this.client.auth.getSession();
           if (data && data.session) await this._loadLiveProfile(data.session.user);
-          this.client.auth.onAuthStateChange(async (event, sess) => {
-            if (sess && sess.user) await this._loadLiveProfile(sess.user);
-            else this.session = null;
-            this._emitAuth();
+          /* 주의: onAuthStateChange 콜백을 async로 만들고 그 안에서 Supabase 쿼리를 await하면
+             인증 잠금과 엮여 멈출 수 있습니다(공식 문서도 async 콜백을 권장하지 않음).
+             그래서 프로필 조회는 콜백 밖(다음 틱)에서 하고, 그 사이 로그아웃되면 결과를 버립니다. */
+          this.client.auth.onAuthStateChange((event, sess) => {
+            if (sess && sess.user) {
+              const user = sess.user;
+              const epoch = ++this._authEpoch;
+              setTimeout(() => {
+                this._fetchLiveProfile(user).then((profile) => {
+                  if (epoch !== this._authEpoch) return;
+                  this.session = profile;
+                  this._emitAuth();
+                });
+              }, 0);
+            } else {
+              this._authEpoch += 1;
+              this.session = null;
+              this._emitAuth();
+            }
           });
           return this.mode;
         } catch (err) {
@@ -102,7 +118,8 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       return this.mode;
     },
 
-    async _loadLiveProfile(user) {
+    /* 계정 권한(profiles) 조회 — 결과만 돌려주고 this.session은 호출한 쪽에서 넣습니다 */
+    async _fetchLiveProfile(user) {
       try {
         const { data, error } = await this.client
           .from('profiles')
@@ -112,14 +129,17 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
         if (error) throw error;
         if (!data) {
           // profiles에 등록되지 않은 계정 → 직원 권한 없음
-          this.session = { id: user.id, email: user.email, name: user.email, role: null, staff: false };
-        } else {
-          this.session = { id: data.id, email: user.email, name: data.name, role: data.role, title: data.title, specialty: data.specialty, staff: true };
+          return { id: user.id, email: user.email, name: user.email, role: null, staff: false };
         }
+        return { id: data.id, email: user.email, name: data.name, role: data.role, title: data.title, specialty: data.specialty, staff: true };
       } catch (err) {
         console.warn('[supabase] 프로필 조회 실패', err);
-        this.session = { id: user.id, email: user.email, name: user.email, role: null, staff: false };
+        return { id: user.id, email: user.email, name: user.email, role: null, staff: false };
       }
+    },
+
+    async _loadLiveProfile(user) {
+      this.session = await this._fetchLiveProfile(user);
     },
 
     /* ---------------- 인증 ---------------- */
@@ -159,13 +179,72 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       return this.session;
     },
 
+    /* 로그아웃 — 네트워크 상태와 상관없이 이 기기에서는 '무조건' 로그아웃되게 합니다.
+       · Supabase signOut()은 서버 요청이 실패하면(오프라인·타임아웃·5xx) 오류만 돌려주고
+         localStorage의 sb-*-auth-token을 지우지 않습니다. 그러면 화면만 잠깐 로그아웃된 것처럼
+         보였다가 새로고침할 때 다시 로그인 상태로 돌아옵니다.
+       · 그래서 ① 인증 토큰 저장소를 직접 지우고 ② 서버 알림(scope: 'local')은 결과를 기다리지
+         않은 채 보내 두며(실패 무시) ③ 상태를 비운 뒤 화면을 다시 그립니다. */
     async signOut() {
+      this._authEpoch += 1;   // 진행 중이던 프로필 조회 결과가 로그인 상태를 되살리지 못하게 함
       if (this.mode === 'live' && this.client) {
-        try { await this.client.auth.signOut(); } catch (e) { /* ignore */ }
+        const auth = this.client.auth;
+        let token = null;
+        try { token = this._readAccessToken(); } catch (e) { /* ignore */ }
+        try { if (typeof auth.stopAutoRefresh === 'function') auth.stopAutoRefresh(); } catch (e) { /* ignore */ }
+        /* ① 이 기기의 인증 토큰을 먼저 지웁니다 — 새로고침해도 되살아나지 않게 */
+        this._clearLocalAuthStorage();
+        /* ② Supabase 클라이언트 쪽 정리(로그아웃 이벤트 전파). 응답은 기다리지 않습니다 */
+        try { Promise.resolve(auth.signOut({ scope: 'local' })).catch(() => {}); } catch (e) { /* ignore */ }
+        /* ③ 서버 세션도 조용히 폐기 요청 — 실패해도 로그아웃에는 영향 없음 */
+        if (token) {
+          try {
+            fetch(String(window.SUPABASE_URL).replace(/\/$/, '') + '/auth/v1/logout?scope=local', {
+              method: 'POST',
+              headers: { apikey: window.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + token },
+              keepalive: true
+            }).catch(() => {});
+          } catch (e) { /* ignore */ }
+        }
       }
       this.session = null;
       if (this.mode === 'demo') localStorage.removeItem(K.session);
       this._emitAuth();
+    },
+
+    /* 저장된 Supabase 세션의 access_token 읽기 (로그아웃 직전 서버 폐기 요청용) */
+    _readAccessToken() {
+      try {
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i);
+          if (k && /^sb-.*-auth-token$/.test(k)) {
+            const v = JSON.parse(localStorage.getItem(k) || 'null');
+            if (v && v.access_token) return v.access_token;
+          }
+        }
+      } catch (e) { /* ignore */ }
+      return null;
+    },
+
+    /* Supabase가 브라우저에 남긴 인증 토큰을 확실히 지웁니다 */
+    _clearLocalAuthStorage() {
+      const isAuthKey = (k) => !!k && (/^sb-.*-auth-token/.test(k) || k === 'supabase.auth.token');
+      try {
+        const kills = [];
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i);
+          if (isAuthKey(k)) kills.push(k);
+        }
+        kills.forEach((k) => localStorage.removeItem(k));
+      } catch (e) { /* 저장소 접근 불가 시 무시 */ }
+      try {
+        const kills = [];
+        for (let i = 0; i < sessionStorage.length; i += 1) {
+          const k = sessionStorage.key(i);
+          if (isAuthKey(k)) kills.push(k);
+        }
+        kills.forEach((k) => sessionStorage.removeItem(k));
+      } catch (e) { /* ignore */ }
     },
 
     /* ---------------- 지점 설정 ---------------- */
