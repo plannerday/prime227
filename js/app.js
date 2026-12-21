@@ -209,6 +209,8 @@
     DB.onAuth(async (sess) => {
       state.session = sess;
       renderAuth();
+      renderAll();      // 권한이 바뀌면(로그아웃 등) 대외비 탭·비공개 글을 데이터 재조회를 기다리지 않고 즉시 반영
+      renderInquiry();
       try {
         await reloadData();
       } catch (e) {
@@ -1841,6 +1843,8 @@
       console.error('[logout] 세션 정리 중 오류', e);
     }
     renderAuth();
+    renderAll();      // 대외비 탭·비공개 글을 즉시 화면에서 뺍니다 (데이터 재조회를 기다리지 않음)
+    renderInquiry();  // 직원 문의함 → 고객용 간편 문의 폼으로 전환
     try {
       await reloadData();
       renderStaff();
