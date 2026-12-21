@@ -70,10 +70,11 @@
     q: '',
     sort: 'recent',
     session: null,
-    view: 'board',    // 'board' | 'selfcheck' | 'silson' | 'dispute' | 'claimdocs' | 'newyear' | 'inquiry'
+    view: 'board',    // 'board' | 'selfcheck' | 'silson' | 'dispute' | 'faq' | 'claimdocs' | 'newyear' | 'inquiry'
     qcStep: 1,
     sl: { gen: 0, prem: 0, freq: 'low' },
     dq: { cat: '전체', q: '', open: null },
+    fq: { cat: '전체', q: '', open: null },   // 자주 묻는 보험 질문 10선
     cd: { key: null },  // 상황별 청구 서류 찾기 — 선택한 상황
     inquiries: [],      // 1분 간편 문의함 — 직원 로그인 시에만 로드
     iqFilter: 'all',    // 문의함 필터: all | 접수 | 답변완료
@@ -81,7 +82,7 @@
   };
 
   /* 도구(섹션)로 전환되는 뷰 목록 */
-  const TOOL_VIEWS = ['selfcheck', 'silson', 'dispute', 'claimdocs', 'newyear', 'inquiry'];
+  const TOOL_VIEWS = ['selfcheck', 'silson', 'dispute', 'faq', 'claimdocs', 'newyear', 'inquiry'];
 
   /* ------------------------------------------------------------- 토스트 */
   let toastTimer = [];
@@ -205,6 +206,7 @@
     renderDqCta();
     renderCdCta();
     renderNyCta();
+    renderFqCta();
     renderTexts();
     DB.onAuth(async (sess) => {
       state.session = sess;
@@ -220,6 +222,7 @@
       renderDqCta();
       renderCdCta();
       renderNyCta();
+      renderFqCta();
       renderTexts();
     });
   }
@@ -673,7 +676,7 @@
     if (board) board.hidden = isTool;
     if (teaser) teaser.hidden = isTool;
     if (quick) quick.hidden = isTool;
-    const secs = { selfcheck: '#selfcheck', silson: '#silson', dispute: '#dispute', claimdocs: '#claimdocs', newyear: '#newyear', inquiry: '#inquiry' };
+    const secs = { selfcheck: '#selfcheck', silson: '#silson', dispute: '#dispute', faq: '#faq', claimdocs: '#claimdocs', newyear: '#newyear', inquiry: '#inquiry' };
     Object.keys(secs).forEach((k) => {
       const el = $(secs[k]);
       if (el) el.hidden = k !== name;
@@ -1347,6 +1350,473 @@
 
     document.addEventListener('click', (e) => {
       if (e.target.closest('#dqConsult')) openConsultList();
+    });
+  }
+
+  /* =================================================================
+     자주 묻는 보험 질문 10선 (고객용 · 2026-12-21)
+     · 상담에서 가장 많이 나오는 질문을 ① 핵심 답 ② 이렇게 확인하세요
+       ③ 주의할 점(설계사 체크)으로 정리합니다.
+     · 일반 정보이며 특정 상품의 모집·권유·광고가 아닙니다. 기본 데이터로 바로 표시.
+     ================================================================= */
+  const FQ_ALL = '전체';
+  const FQ_ITEMS = [
+    {
+      id: 'fq01', cat: '실손',
+      q: '실손보험 5세대 전환, 나도 대상인가요?',
+      sub: '2013년 3월 전 가입·재가입 조건 없는 1·2세대 · 신청 2027.5.22까지',
+      a1: {
+        lead: '2013년 3월 이전에 가입했고 재가입 조건이 없는 1·2세대 실손이면 5세대로 전환할 때 3년 동안 보험료 50% 할인을 받을 수 있습니다. 대상인지는 내보험찾아줌이나 보험사 앱에서 가입 이력으로 확인해 보세요.',
+        rows: [
+          ['대상', '2013년 3월 이전 가입 + 재가입 주기 없는 1·2세대 실손'],
+          ['할인', '전환 후 3년간 5세대 보장보험료 50%'],
+          ['신청 기간', '2026.11.23 ~ 2027.5.22 (전환은 별도 심사 없이 진행)']
+        ]
+      },
+      a2: {
+        rows: [
+          ['가입일 확인', '증권 또는 보험사 앱에서 실손 최초 가입일과 재가입 조건을 봅니다. 4세대(2021.7~2026.5)는 할인 대상이 아닙니다.'],
+          ['의료 이용 비교', '지난 3년 실손보험료와 받은 보험금을 비교하고, 도수치료·비급여 주사 이용량을 확인합니다.'],
+          ['달라지는 보장', '5세대는 급여 20%, 비급여 중증 30%·비중증 50% 자기부담이고 도수치료·체외충격파·비급여 주사는 비중증에서 빠집니다.'],
+          ['전환 전 확인', '전환 청약 전 6개월 안에 실손 외 기존 보장을 해지하면 할인을 받지 못합니다.']
+        ]
+      },
+      a3: {
+        rows: [
+          ['할인만 보지 않기', '3년 할인 뒤에는 5세대 자기부담이 그대로 적용됩니다. 의료 이용이 많은 분은 전환 후 부담이 커질 수 있어요.'],
+          ['숙려·철회', '보장개시일부터 2영업일 숙려기간, 숙려기간 종료 후 6개월 이내 1회 청약철회(3개월 이후는 보험사고 없을 때).'],
+          ['부당승환 금지', '기존 계약 해지를 조건으로 전환을 권하지 않습니다. 설명을 충분히 듣고 본인이 결정하시면 됩니다.']
+        ]
+      }
+    },
+    {
+      id: 'fq02', cat: '실손',
+      q: '도수치료·비급여 주사는 실손으로 얼마나 돌려받나요?',
+      sub: '세대·특약마다 자기부담률과 한도가 달라요',
+      a1: {
+        lead: '실손은 세대와 가입한 특약에 따라 자기부담률과 한도가 다릅니다. “얼마까지 받는다”는 상품별 한도가 정해져 있으니 증권의 특약 조항을 먼저 봐야 합니다.',
+        rows: [
+          ['4세대', '비급여 30% 자기부담. 통원은 3만 원과 30% 중 큰 금액 공제'],
+          ['5세대', '비중증 특약에서 도수치료·체외충격파·비급여 주사제 제외. 중증 특약은 30% 자기부담'],
+          ['1~3세대', '가입 시기·특약별 자기부담과 연간 한도가 달라 약관 확인']
+        ]
+      },
+      a2: {
+        rows: [
+          ['증권 확인', '실손 세대와 비급여(3대 비급여) 특약 가입 여부, 연간 횟수·금액 한도를 봅니다.'],
+          ['서류 챙기기', '진료비 계산서·영수증과 세부내역서(급여·비급여 구분), 도수치료 처방·치료 기록, 비급여 주사 처방전.'],
+          ['청구 방법', '병원·약국 서류를 모아 보험사 앱이나 청구 대행으로 접수합니다. 청구 기간(3년) 안에 하면 됩니다.']
+        ]
+      },
+      a3: {
+        rows: [
+          ['면책 항목', '예방·미용·건강증진 목적이나 약관에서 보장하지 않는 시술은 지급되지 않습니다.'],
+          ['보험료 할증', '4세대는 비급여 이용량에 따라 갱신 보험료가 할인·할증되고, 재가입 주기는 5년입니다.'],
+          ['단정 금지', '같은 치료라도 상품·가입 시기별 한도가 달라 결과를 단정하지 말고 약관 기준으로 안내합니다.']
+        ]
+      }
+    },
+    {
+      id: 'fq03', cat: '실손',
+      q: '실손보험이 두 개인데 병원비를 두 번 받을 수 있나요?',
+      sub: '실제 부담한 의료비 한도 안에서 비례보상',
+      a1: {
+        lead: '아니요. 실손은 실제로 부담한 의료비 한도 안에서 보상하기 때문에 두 개면 각 보험사가 약관에 정한 비율로 나눠 지급합니다. 받는 금액 합계가 실제 부담액을 넘지는 않습니다.',
+        rows: [
+          ['비례보상', '각 계약의 보장책임액 비율로 분담(실손 표준약관 제37조)'],
+          ['단체+개인', '회사 단체 실손과 개인 실손이 겹쳐도 같은 방식으로 비례보상'],
+          ['정액 담보', '진단비·수술비·입원일당은 이 계산에 들어가지 않고 따로 지급']
+        ]
+      },
+      a2: {
+        rows: [
+          ['두 계약 확인', '가입일자와 입원·통원 한도, 자기부담률을 나란히 비교합니다.'],
+          ['계산식 확인', '2016년 1월 1일 이후 체결 계약은 “보장대상의료비 최고액 − 공제금액 최소액” 기준이고, 그 전 계약은 가입 당시 약관을 따릅니다.'],
+          ['지급 내역 확인', '청구 후 각 보험사 지급 내역서의 공제금액·분담액이 내 약관과 맞는지 봅니다.']
+        ]
+      },
+      a3: {
+        rows: [
+          ['이득이 되는 중복은 없음', '보험료는 두 번 내고 보상은 한도 안에서 나눠 받으므로, 보험료가 이중으로 나가는 건 아닌지 점검하세요.'],
+          ['해지 주의', '중복을 이유로 기존 계약을 함부로 해지하게 안내하지 않습니다. 새 가입 전 기존 실손 가입 여부를 먼저 확인합니다.'],
+          ['청구 안내', '한 회사에 청구해도 되고, 두 회사에 나눠 청구해도 됩니다. 회사별 요청 서류를 확인하세요.']
+        ]
+      }
+    },
+    {
+      id: 'fq04', cat: '실손',
+      q: '2027년 실손보험료는 얼마나 오르나요?',
+      sub: '평균 8~9% 전망 · 최종 확정 전 · 갱신일부터 적용',
+      a1: {
+        lead: '2026년 12월 20일 보도 기준으로 2027년 실손보험료는 전 세대 평균 8~9% 인상이 전망됩니다. 아직 최종 확정 전이고, 1월 1일에 한꺼번에 오르지 않아요.',
+        rows: [
+          ['인상 폭', '전 세대 평균 8~9% 전망(확정 전, 이르면 이번 주 발표 예정)'],
+          ['적용 시점', '1월 1일 일괄이 아니라 각 증권에 적힌 갱신일부터'],
+          ['세대별 차이', '1·2세대 4~6%, 3세대 15% 안팎, 4세대 18~20% 수준이 거론(업계 건의안)']
+        ]
+      },
+      a2: {
+        rows: [
+          ['내 세대·갱신월', '증권에서 실손 세대와 갱신월을 확인합니다.'],
+          ['갱신 안내문', '안내문이 오면 내 보험료·세대·최근 3년 수령액을 먼저 봅니다.'],
+          ['4세대 재가입', '4세대는 5년 주기 재가입 안내를 받으면 5세대 상품으로 바뀝니다. 유예기간을 넘기면 다시 심사를 받을 수 있어요.']
+        ]
+      },
+      a3: {
+        rows: [
+          ['전망으로만 안내', '최종 발표 전에는 “8~9% 확정”이라고 말하지 않고 “전망”으로만 안내합니다.'],
+          ['부당승환 주의', '인상률을 이유로 해지·전환을 부추기지 않습니다. 선택형 할인특약은 청약철회·해지 1회 제한, 재가입 불가입니다.'],
+          ['줄이는 방법', '불필요한 특약 정리, 선택형 할인특약, 실손 5세대 전환 할인(대상자)을 손익 비교 후 안내합니다.']
+        ]
+      }
+    },
+    {
+      id: 'fq05', cat: '가입·고지',
+      q: '간편심사(유병자)보험의 3·2·5 고지의무가 뭔가요?',
+      sub: '3개월 진찰·검사 · 2년 입원·수술 · 5년 중대질병',
+      a1: {
+        lead: '유병자보험은 질문표가 짧은 간편심사 상품으로 보통 3·2·5 구조를 씁니다. 질문표에 실제로 적힌 문항에만 사실대로 답하면 됩니다.',
+        rows: [
+          ['3개월', '진찰·검사를 받고 추가 검사나 치료가 필요하다는 소견을 들었는지'],
+          ['2년', '입원하거나 수술을 받았는지'],
+          ['5년', '암·뇌출혈·급성심근경색 등 중대질병으로 진단·입원·수술을 받았는지']
+        ]
+      },
+      a2: {
+        rows: [
+          ['질문표 확인', '가입할 상품의 청약서 질문표를 직접 봅니다. 상품마다 기간(3·3·5, 3·5·5, 3·10·5)과 질병 목록이 다릅니다.'],
+          ['병력 확인', '국민건강보험공단 진료 내역이나 병원 진단서로 기억나는 병력을 확인합니다.'],
+          ['답변 확인', '답변 내용을 서면·녹음으로 확인하고, 모르는 것은 임의로 추측해 답하지 않습니다.']
+        ]
+      },
+      a3: {
+        rows: [
+          ['고지의무 위반', '상법 제651조 — 고의 또는 중대한 과실로 중요 사항을 알리지 않으면 회사가 계약을 해지하거나 보험금을 감액할 수 있습니다.'],
+          ['통원·투약', '간편심사는 통원·투약을 묻지 않는 경우가 많지만, 표준체(3·1·5)와 혼동하지 말아야 합니다.'],
+          ['가족력', '가족력만으로 가입 가능·거절을 단정하지 않습니다. 인수 기준은 상품별 질문표와 회사 심사에 따릅니다.']
+        ]
+      }
+    },
+    {
+      id: 'fq06', cat: '가입·고지',
+      q: '보험을 해지하고 새 보험으로 갈아타도 될까요?',
+      sub: '해지는 되돌릴 수 없어요 — 비교와 승인 확인이 먼저',
+      a1: {
+        lead: '해지는 한 번 하면 되돌릴 수 없고, 나이가 들거나 건강 상태가 바뀌면 예전 같은 조건으로 다시 가입하기 어려울 수 있습니다. 새 계약은 심사를 다시 받고 면책·감액 기간도 처음부터 시작됩니다.',
+        rows: [
+          ['해지의 결과', '해약환급금만 받고 보장이 끝나며, 재가입 시 나이·건강 상태로 심사를 다시 받음'],
+          ['새 계약', '면책기간·감액기간·재가입 주기가 새로 시작'],
+          ['다른 방법', '보험료가 부담되면 감액완납, 특약 정리, 납입 방식 변경도 검토']
+        ]
+      },
+      a2: {
+        rows: [
+          ['기존 증권 정리', '보장·보험료·해약환급금·납입 기간을 확인합니다.'],
+          ['새 보험 승인 먼저', '새 계약이 승인된 뒤에 기존 해지를 결정하셔도 늦지 않습니다.'],
+          ['같은 기준 비교', '보장 범위·지급 조건·보험료를 같은 기준으로 나란히 놓고 비교합니다.']
+        ]
+      },
+      a3: {
+        rows: [
+          ['부당승환 금지', '기존 계약 해지를 조건으로 새 계약을 권하는 행위는 금지됩니다. 고객 요청과 설명 내용이 확인되어야 합니다.'],
+          ['실손 전환 주의', '실손 5세대 전환 청약 전 6개월 내 또는 전환 후 3년 내 실손 외 기존 보장을 해지하면 할인을 받지 못합니다.'],
+          ['설명 의무', '보장 변경·해지에 따른 불이익을 설명하고 고객이 이해했는지 확인합니다.']
+        ]
+      }
+    },
+    {
+      id: 'fq07', cat: '가입·고지',
+      q: '계약하고 나서 마음이 바뀌면 취소할 수 있나요?',
+      sub: '보험증권 받은 날부터 15일과 청약일부터 30일 중 먼저 오는 기간',
+      a1: {
+        lead: '일반 보험은 보험증권을 받은 날부터 15일과 청약한 날부터 30일 중 먼저 오는 날까지 청약을 철회할 수 있습니다. 이미 보험금을 받은 건은 철회가 어렵습니다.',
+        rows: [
+          ['일반 보험', '보험증권 받은 날부터 15일과 청약일부터 30일 중 먼저 도래하는 기간'],
+          ['실손 5세대 전환', '보장개시일부터 2영업일 숙려기간 + 숙려기간 종료 후 6개월 이내 1회 철회'],
+          ['환급', '철회 접수일부터 3영업일 이내 납입 보험료 반환']
+        ]
+      },
+      a2: {
+        rows: [
+          ['날짜 확인', '청약일과 보험증권을 받은 날을 확인합니다.'],
+          ['철회 방법', '보험사가 정한 방법(서면·앱·고객센터 등)으로 철회 의사를 밝힙니다.'],
+          ['실손 전환은 별도', '숙려기간 종료 후 3개월이 지나면 보험사고가 없을 때만 철회할 수 있고, 철회 이력이 있으면 할인 재청약이 제한됩니다.']
+        ]
+      },
+      a3: {
+        rows: [
+          ['보험금 지급 후', '청약철회 당시 이미 보험금 지급사유가 발생했다면 철회 효력이 생기지 않습니다.'],
+          ['권리 제한 특약', '청약철회 권리를 제한하거나 불리하게 하는 특약은 무효입니다(금융소비자보호법 제46조).'],
+          ['상품별 확인', '상품별로 철회 기간이 더 길거나 별도 규정이 있을 수 있어 약관과 상품설명서를 확인합니다.']
+        ]
+      }
+    },
+    {
+      id: 'fq08', cat: '가족·건강',
+      q: '어린이보험은 성인보험과 어떻게 다른가요?',
+      sub: '소아 질환·상해·태아 특약이 어린이보험에 담김',
+      a1: {
+        lead: '어린이보험은 태아 때부터 가입할 수 있고 소아 특유 질환·상해·후유장해·선천이상 관련 담보에 집중됩니다. 성인용 보험을 아이 이름으로 가입하면 이런 소아 특화 담보가 빠질 수 있습니다.',
+        rows: [
+          ['어린이보험', '태아·소아 질환, 골절·화상 등 어린이 상해, 후유장해 중심'],
+          ['성인보험 활용', '성인병·암 등 성인 중심 담보. 아이 이름으로 가입해도 소아 특화 담보는 없음'],
+          ['보강', '성인병·암 보장은 자라면서 필요에 맞춰 추가로 점검']
+        ]
+      },
+      a2: {
+        rows: [
+          ['아이 나이·태아 여부', '태아보험이면 출생 후 선천이상 알릴 의무와 면책기간을 확인합니다.'],
+          ['기존 보장 확인', '실손·학교보험·부모 보험의 자녀 특약과 겹치는지 봅니다.'],
+          ['보험료 예산', '납입면제·만기환급 여부에 따라 보험료가 달라지므로 가계 예산과 납입 기간을 함께 봅니다.']
+        ]
+      },
+      a3: {
+        rows: [
+          ['법정대리인 동의', '미성년자는 법정대리인(친권자)이 계약하고 동의합니다.'],
+          ['과장 금지', '“어린이보험 하나로 모든 보장이 끝난다”는 식의 안내는 하지 않습니다.'],
+          ['가족력 확인', '가족력과 기존 보험을 확인해 필요한 것만 설명합니다.']
+        ]
+      }
+    },
+    {
+      id: 'fq09', cat: '가족·건강',
+      q: '치매·간병은 어떤 보험으로 대비하나요?',
+      sub: '공적 장기요양 + 민간 치매진단비·간병인보험 구분',
+      a1: {
+        lead: '치매·간병은 국가 제도와 민간 보험을 함께 봅니다. 노인장기요양보험은 등급 판정 후 재가·시설 급여를 지원하는 공적 제도이고, 민간 보험은 치매진단비·간병인보험 같은 담보로 보완합니다.',
+        rows: [
+          ['공적 제도', '65세 이상 또는 65세 미만 노인성 질병 → 공단 등급 판정 후 재가·시설 급여'],
+          ['치매진단비', '중증·경증 등 약관 분류와 진단 확정 조건에 따라 지급'],
+          ['간병인보험', '재가(방문)·시설·요양원별 지급 요건과 한도가 다름']
+        ]
+      },
+      a2: {
+        rows: [
+          ['나이·건강 상태', '부모님·본인의 나이와 현재 건강 상태로 가입 가능한 상품을 확인합니다.'],
+          ['약관 확인', '치매진단비의 중증·경증 기준, 면책기간, 간병인 사용 확인서류와 한도를 봅니다.'],
+          ['공적 제도 안내', '장기요양 등급 신청 방법과 본인부담도 함께 안내합니다.']
+        ]
+      },
+      a3: {
+        rows: [
+          ['과장 금지', '“간병비를 전부 받는다”는 식의 안내는 하지 않습니다.'],
+          ['가족력', '치매 가족력은 고지 대상이 아니지만, 다른 과거 병력은 질문표에 따라 확인합니다.'],
+          ['고령 가입', '65세 이상은 인수 제한·할증이 있을 수 있어 가족력만으로 가입 가능 여부를 단정하지 않습니다.']
+        ]
+      }
+    },
+    {
+      id: 'fq10', cat: '자동차',
+      q: '자동차보험 운전자 범위, 어떻게 정하는 게 좋나요?',
+      sub: '실제로 몰고 있는 사람 기준 · 한정 범위 밖은 자차 보장 제한',
+      a1: {
+        lead: '운전자 범위는 실제로 그 차를 몰고 있는 사람에 맞춰 정합니다. 기본은 기명피보험자 1인이나 부부한정이고, 부모·배우자·자녀가 운전하면 가족운전자 한정으로 넓힙니다.',
+        rows: [
+          ['좁히면', '보험료가 낮아지지만, 한정 범위 밖 운전자의 사고는 자기차량손해(자차)·자기신체사고 보장이 제한될 수 있음'],
+          ['넓히면', '‘누구나 운전’은 편하지만 보험료가 올라감'],
+          ['연령특약', '만 26세·30세·35세 등 연령 한정도 같은 방식으로 적용']
+        ]
+      },
+      a2: {
+        rows: [
+          ['자주 운전하는 가족', '부모·배우자·자녀 중 실제로 운전하는 사람과 연령대를 확인합니다.'],
+          ['보험료 비교', '가족운전자 한정과 누구나 운전, 연령특약별로 보험료를 비교합니다.'],
+          ['자녀 면허', '자녀가 면허를 따면 운전자 추가·연령특약을 함께 확인합니다.']
+        ]
+      },
+      a3: {
+        rows: [
+          ['한정 범위 밖 사고', '대인·대물은 보장되는 경우가 많지만, 자차·자손은 보장이 제한될 수 있어 약관을 확인해야 합니다.'],
+          ['2027년 갱신', '2026년 바뀐 자동차보험 기준(경상환자 8주룰·향후치료비)은 2027년 갱신 계약 대부분에 적용됩니다.'],
+          ['보험료만 보지 않기', '보험료를 아끼려고 범위를 좁혔다가 사고 때 자차 보장을 못 받는 일이 없도록 안내합니다.']
+        ]
+      }
+    }
+  ];
+
+  const fqCats = () => [FQ_ALL].concat(FQ_ITEMS.map((x) => x.cat).filter((c, i, a) => a.indexOf(c) === i));
+
+  function fqHay(it) {
+    const parts = [it.q, it.sub, it.cat];
+    [it.a1, it.a2, it.a3].forEach((s) => {
+      if (!s) return;
+      if (s.lead) parts.push(s.lead);
+      (s.rows || []).forEach((r) => parts.push(r[0] || '', r[1] || ''));
+    });
+    return parts.join(' ').toLowerCase();
+  }
+
+  function renderFq() {
+    const list = $('#fqList');
+    if (!list) return;
+    list.innerHTML = FQ_ITEMS.map((it) => `
+      <article class="dq-card" data-fq="${esc(it.id)}" data-cat="${esc(it.cat)}" data-hay="${esc(fqHay(it))}">
+        <button class="dq-q" type="button" aria-expanded="false" aria-controls="${esc(it.id)}-p">
+          <span class="dq-tag">${esc(it.cat)}</span>
+          <span class="dq-text"><b>Q. ${esc(it.q)}</b><em>${esc(it.sub || '')}</em></span>
+          <span class="dq-x" aria-hidden="true"></span>
+        </button>
+        <div class="dq-p" id="${esc(it.id)}-p" hidden>
+          ${dqSection(1, '핵심 답', it.a1)}
+          ${dqSection(2, '이렇게 확인하세요', it.a2)}
+          ${dqSection(3, '주의할 점 · 설계사 체크', it.a3, 'dq-check')}
+        </div>
+      </article>`).join('');
+    const cnt = $('#fqCnt');
+    if (cnt) cnt.textContent = `${FQ_ITEMS.length}문항`;
+    renderFqCats();
+    applyFq();
+  }
+
+  function renderFqCats() {
+    const box = $('#fqCats');
+    if (!box) return;
+    box.innerHTML = fqCats().map((cat) => {
+      const n = cat === FQ_ALL ? FQ_ITEMS.length : FQ_ITEMS.filter((c) => c.cat === cat).length;
+      const on = state.fq.cat === cat;
+      return `<button type="button" class="dq-cat ${on ? 'on' : ''}" role="tab" aria-selected="${on}" data-fq-cat="${esc(cat)}">${esc(cat)} <em>${n}</em></button>`;
+    }).join('');
+  }
+
+  function setFqCard(card, on) {
+    if (!card) return;
+    card.classList.toggle('on', on);
+    const btn = $('.dq-q', card);
+    const panel = $('.dq-p', card);
+    if (btn) btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+    if (panel) panel.hidden = !on;
+    if (on) state.fq.open = card.dataset.fq;
+    else if (state.fq.open === card.dataset.fq) state.fq.open = null;
+  }
+
+  function toggleFqCard(card) {
+    const wasOpen = card.classList.contains('on');
+    $$('.dq-card.on', $('#fqList')).forEach((el) => { if (el !== card) setFqCard(el, false); });
+    setFqCard(card, !wasOpen);
+  }
+
+  function applyFq() {
+    const { cat, q } = state.fq;
+    const needle = q.trim().toLowerCase();
+    let shown = 0;
+    $$('.dq-card', $('#fqList')).forEach((card) => {
+      const okCat = cat === FQ_ALL || card.dataset.cat === cat;
+      const okQ = !needle || (card.dataset.hay || '').indexOf(needle) >= 0;
+      const on = okCat && okQ;
+      card.hidden = !on;
+      if (on) shown += 1;
+      else if (card.classList.contains('on')) setFqCard(card, false);
+    });
+    const empty = $('#fqEmpty');
+    if (empty) empty.hidden = shown > 0;
+    $$('.dq-cat', $('#fqCats')).forEach((b) => {
+      const on = b.dataset.fqCat === cat;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const meta = $('#fqMeta');
+    if (meta) {
+      const bits = [];
+      if (needle) bits.push(`‘${esc(q.trim())}’ 검색`);
+      if (cat !== FQ_ALL) bits.push(esc(cat));
+      const hasFilter = bits.length > 0;
+      meta.innerHTML = `<span>${hasFilter ? bits.join(' · ') + ' ' : '전체 '}<b>${shown}</b>문항</span>` +
+        (hasFilter
+          ? '<button class="reset" type="button" data-fq-reset="1">조건 초기화 ×</button>'
+          : '<span>질문을 누르면 핵심 답 · 확인할 것 · 주의할 점이 열립니다</span>');
+    }
+  }
+
+  function renderFqCta() {
+    const box = $('#fqCta');
+    if (!box) return;
+    const staff = state.banner || [];
+    const lead = staff.find((s) => s.role === 'branch_manager') || staff[0];
+    const hours = (state.settings && state.settings.hours) || '';
+    box.innerHTML = `
+      <div class="cl">
+        <span class="c-tag">CONSULT · 지점 설계사 ${staff.length || 5}인</span>
+        <b>내 보험에 해당되는지 설계사에게 확인해 보세요</b>
+        <p>질문에 답이 있어도 실제 적용은 증권·약관을 봐야 합니다. 궁금한 질문 번호만 말씀하셔도 돼요.</p>
+      </div>
+      <div class="acts">
+        <button class="dq-qbtn" type="button" id="fqConsult">5인 상담 연결 ${I.arrow}</button>
+        ${lead ? `<div class="dq-crow">${contactBtns(lead, 'dq-cb')}</div>` : ''}
+      </div>
+      ${lead ? `<div class="dq-ctanote" style="flex:1 1 100%">${esc(lead.name)} ${lead.role === 'branch_manager' ? '지사장' : ''} 바로 연결 · ${esc(hours)}</div>` : ''}`;
+    const b = box.querySelector('#fqConsult');
+    if (b) b.addEventListener('click', openConsultList);
+  }
+
+  function fqShareLink() {
+    const base = (location.origin && location.origin !== 'null')
+      ? location.origin + location.pathname
+      : 'https://plannerday.github.io/prime227/';
+    return base + '#faq';
+  }
+
+  function fqShareText() {
+    return [
+      '[자주 묻는 보험 질문 10선]',
+      '보험 상담에서 가장 많이 나오는 질문 10가지를 한 줄 답과 함께 정리했습니다.',
+      '',
+      ...FQ_ITEMS.map((it, i) => `${i + 1}. ${it.q}`),
+      '',
+      `모아 보기 → ${fqShareLink()}`,
+      '',
+      '※ 일반 정보이며 특정 상품 권유가 아닙니다. 개별 계약·약관에 따라 다릅니다.'
+    ].join('\n');
+  }
+
+  function bindFaq() {
+    renderFq();
+    const cats = $('#fqCats');
+    if (cats) cats.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-fq-cat]');
+      if (!btn) return;
+      state.fq.cat = btn.dataset.fqCat;
+      applyFq();
+    });
+
+    const list = $('#fqList');
+    if (list) list.addEventListener('click', (e) => {
+      const q = e.target.closest('.dq-q');
+      if (!q) return;
+      toggleFqCard(q.closest('.dq-card'));
+    });
+
+    const form = $('#fqForm');
+    const input = $('#fqInput');
+    if (form) form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      state.fq.q = input ? input.value : '';
+      applyFq();
+    });
+    if (input) {
+      let t = null;
+      input.addEventListener('input', () => {
+        clearTimeout(t);
+        t = setTimeout(() => { state.fq.q = input.value; applyFq(); }, 180);
+      });
+    }
+
+    const meta = $('#fqMeta');
+    if (meta) meta.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-fq-reset]')) return;
+      state.fq.cat = FQ_ALL;
+      state.fq.q = '';
+      if (input) input.value = '';
+      applyFq();
+    });
+
+    const copyBtn = $('#fqCopy');
+    if (copyBtn) copyBtn.addEventListener('click', async () => {
+      const ok = await copyText(fqShareText());
+      toast(ok ? '질문·답변 요약과 링크를 복사했습니다. 카톡에 붙여 넣어 보내세요.' : '복사가 막혔습니다. 주소를 길게 눌러 복사해 주세요.', ok ? 'ok' : 'err');
+    });
+
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('#fqConsult')) openConsultList();
     });
   }
 
@@ -2724,12 +3194,18 @@
       showView('newyear');
       $('#newyear').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+    const fqTeaser = $('#faqTeaserBtn');
+    if (fqTeaser) fqTeaser.addEventListener('click', () => {
+      showView('faq');
+      $('#faq').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     bindSelfCheck();
     bindSilson();
     bindDispute();
     renderDq();
     bindClaimDocs();
     bindNewYear();
+    bindFaq();
     bindInquiry();
   }
 
