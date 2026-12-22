@@ -1,5 +1,5 @@
 /* =====================================================================
-   프라임에셋 227본부 · OO지사 — 보험 정보 커뮤니티
+   프라임에셋 227본부 · 다솔지사 — 보험 정보 커뮤니티
    style.css   (시안 1 Navy 기반 / 데스크톱 · 태블릿 · 모바일 대응)
    ===================================================================== */
 
@@ -1356,4 +1356,37 @@ img{max-width:100%;display:block;}
   .fq-hero{padding:14px 14px 15px;}
   .fq-hero h3{font-size:18px;}
   .fq-share{width:100%;}
+}
+
+/* =====================================================================
+   2026-12-22 상단 메뉴 고정 + 본문 화면 전환
+   · 헤더(로고·메뉴·로그인/설정)는 항상 맨 위에 그대로 두고,
+     메뉴를 누르면 그 아래 본문 영역만 해당 화면으로 통째로 바뀝니다.
+   · 넓은 화면에서는 스크롤을 내려도 헤더가 위에 붙어 있습니다.
+   ===================================================================== */
+@media (min-width:981px){
+  .hd{position:sticky;top:0;box-shadow:0 6px 18px rgba(11,32,53,.06);}
+  .hd-in{padding:9px 0 6px;gap:4px 16px;}
+  .nav{padding:7px 0 2px;}
+}
+body[data-view="about"] .prof{padding-top:30px;}
+body[data-view="board"] .board{padding-top:26px;}
+
+/* 게시판 단독 화면: 카테고리 탭 + 검색 (밝은 배경용) */
+.btools{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;margin:12px 0 2px;}
+.btools .tabs{margin-top:0;}
+.btools .tab{color:var(--body);border-color:#DDD2BC;background:#fff;}
+.btools .tab:hover{border-color:var(--gold);color:var(--navy);}
+.btools .tab.on{background:var(--navy);border-color:var(--navy);color:#F7EFDD;}
+.btools .tab.locked{border-style:dashed;border-color:#C9B589;color:#7A6535;}
+.btools .tab.locked.on{background:linear-gradient(180deg,#D3B781,#B99A5D);border-color:transparent;color:#20180A;}
+.bsearch{display:flex;align-items:center;border:1px solid var(--line);background:#fff;border-radius:4px;overflow:hidden;margin-left:auto;}
+.bsearch:focus-within{border-color:var(--gold);}
+.bsearch input{width:200px;height:34px;padding:0 11px;border:0;font-size:13px;color:var(--ink);background:transparent;outline:none;}
+.bsearch button{height:34px;padding:0 13px;font-size:12.5px;font-weight:600;color:#F7EFDD;background:var(--navy);white-space:nowrap;}
+.bsearch button:hover{background:var(--navy2);}
+@media (max-width:640px){
+  .btools{align-items:stretch;}
+  .bsearch{width:100%;margin-left:0;}
+  .bsearch input{flex:1;width:auto;min-width:0;}
 }

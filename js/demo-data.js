@@ -10,9 +10,9 @@ window.DEMO_DATA = {
   /* ---------- 지점 기본 정보 ---------- */
   settings: {
     org_name: '프라임에셋 227본부',
-    branch_name: 'OO지사',
+    branch_name: '다솔지사',
     tagline: '보험 정보 커뮤니티',
-    address: 'OO지사 (주소 확정 후 표기)',
+    address: '다솔지사 (주소 확정 후 표기)',
     hours: '평일 09:30 – 18:00',
     saturday: '예약 상담만 운영',
     note_title: '12월 지점 상담 시간',

@@ -70,7 +70,7 @@
     q: '',
     sort: 'recent',
     session: null,
-    view: 'board',    // 'board' | 'selfcheck' | 'silson' | 'dispute' | 'faq' | 'claimdocs' | 'newyear' | 'inquiry'
+    view: 'home',     // 'home' | 'board' | 'about' | 'selfcheck' | 'silson' | 'dispute' | 'faq' | 'claimdocs' | 'newyear' | 'inquiry'
     qcStep: 1,
     sl: { gen: 0, prem: 0, freq: 'low' },
     dq: { cat: '전체', q: '', open: null },
@@ -83,6 +83,28 @@
 
   /* 도구(섹션)로 전환되는 뷰 목록 */
   const TOOL_VIEWS = ['selfcheck', 'silson', 'dispute', 'faq', 'claimdocs', 'newyear', 'inquiry'];
+
+  /* 2026-12-22 상단 메뉴 고정 + 본문 뷰 전환
+     · 헤더는 그대로 두고, 메뉴를 누르면 아래 본문 영역만 그 화면으로 바꿉니다.
+     · home  : 메인(히어로 + 설계사 5인 + 바로가기 배너 + 최신 글)
+     · board : 게시판 단독(카테고리·검색 포함)  · about : 지점 소개(설계사 5인 카드)
+     · 나머지 : 각 도구 섹션 단독 */
+  const VIEWS = {
+    home:      ['#hero', '#profiles', '#qcTeaser', '#quickRow', '#board'],
+    board:     ['#board'],
+    about:     ['#profiles'],
+    selfcheck: ['#selfcheck'],
+    silson:    ['#silson'],
+    dispute:   ['#dispute'],
+    faq:       ['#faq'],
+    claimdocs: ['#claimdocs'],
+    newyear:   ['#newyear'],
+    inquiry:   ['#inquiry']
+  };
+  const VIEW_SECS = ['#hero', '#profiles', '#qcTeaser', '#quickRow', '#board',
+    '#selfcheck', '#silson', '#dispute', '#faq', '#claimdocs', '#newyear', '#inquiry'];
+  /* 공유 링크(#claimdocs · #newyear …)로 열 수 있는 뷰 */
+  const HASH_VIEWS = TOOL_VIEWS.concat(['about']);
 
   /* ------------------------------------------------------------- 토스트 */
   let toastTimer = [];
@@ -257,7 +279,7 @@
   function renderTexts() {
     const s = state.settings;
     const org = s.org_name || '프라임에셋 227본부';
-    const branch = s.branch_name || 'OO지사';
+    const branch = s.branch_name || '다솔지사';
     const tagline = s.tagline || '보험 정보 커뮤니티';
     $('#brandName').innerHTML = `${esc(org)}<em id="brandSub">${esc(branch)} · ${esc(tagline)}</em>`;
     document.title = `${org} ${branch} · ${tagline}`;
@@ -318,26 +340,61 @@
         </div>
         <span class="hd-cap">직원 전용 · 로그인하면 글쓰기가 열립니다</span>`;
     }
+    syncScrollPad();
+  }
+
+  function focusBoard() {
+    if (state.view === 'home') {
+      const b = $('#board');
+      if (b) b.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      scrollTopSmooth();
+    }
   }
 
   function bindStatic() {
     $('#searchForm').addEventListener('submit', (e) => {
       e.preventDefault();
-      showView('board');
       state.q = $('#searchInput').value.trim();
+      if (state.view !== 'home' && state.view !== 'board') showView('board');
       renderAll();
-      $('#board').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      focusBoard();
     });
     let t = null;
     $('#searchInput').addEventListener('input', (e) => {
       clearTimeout(t);
-      t = setTimeout(() => { state.q = e.target.value.trim(); showView('board'); renderAll(); }, 220);
+      t = setTimeout(() => {
+        state.q = e.target.value.trim();
+        if (state.view !== 'home' && state.view !== 'board') showView('board');
+        renderAll();
+      }, 220);
     });
     $('#searchReset').addEventListener('click', () => {
       $('#searchInput').value = '';
       state.q = '';
-      showView('board');
+      if (state.view !== 'home' && state.view !== 'board') showView('board');
       renderAll();
+    });
+    /* 게시판 단독 화면의 검색창 */
+    const bsForm = $('#boardSearchForm');
+    if (bsForm) bsForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      state.q = $('#boardSearchInput').value.trim();
+      const si = $('#searchInput');
+      if (si) si.value = state.q;
+      renderAll();
+      scrollTopSmooth();
+    });
+    let t2 = null;
+    const bsInput = $('#boardSearchInput');
+    if (bsInput) bsInput.addEventListener('input', (e) => {
+      clearTimeout(t2);
+      t2 = setTimeout(() => {
+        state.q = e.target.value.trim();
+        const si = $('#searchInput');
+        if (si) si.value = state.q;
+        renderAll();
+      }, 220);
     });
     $('#sortBtn').addEventListener('click', () => {
       state.sort = state.sort === 'recent' ? 'views' : 'recent';
@@ -345,12 +402,17 @@
       renderList();
       renderSide();
     });
-    $('#tabs').addEventListener('click', (e) => {
+    const onTabClick = (e) => {
       const btn = e.target.closest('[data-cat]');
       if (!btn) return;
-      showView('board');
+      const wasBoard = state.view === 'board';
       state.category = btn.dataset.cat;
+      showView('board', { scroll: !wasBoard });
       renderAll();
+    };
+    ['#tabs', '#boardTabs'].forEach((sel) => {
+      const box = $(sel);
+      if (box) box.addEventListener('click', onTabClick);
     });
     $('#openChatAll').addEventListener('click', openConsultList);
     document.addEventListener('click', (e) => {
@@ -359,10 +421,7 @@
       else if (e.target.closest('#writeBtn')) openWrite();
       else if (e.target.closest('#settingsBtn')) openSettings();
       else if (e.target.closest('#logoutBtn')) doLogout();
-      else if (e.target.closest('#inboxBtn')) {
-        showView('inquiry');
-        $('#inquiry').scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      else if (e.target.closest('#inboxBtn')) showView('inquiry');
     });
     // 설계사 카드 클릭 → 프로필
     $('#staffCards').addEventListener('click', (e) => {
@@ -416,13 +475,16 @@
       const on = state.category === 'private';
       html += `<button type="button" class="tab locked ${on ? 'on' : ''}" role="tab" aria-selected="${on}" data-cat="private">🔒 직원 전용(대외비) <em>${c.private}</em></button>`;
     }
-    const box = $('#tabs');
-    box.innerHTML = html;
-    // 접근성: 선택된 탭으로 스크롤 (모바일 가로 스크롤)
-    const on = box.querySelector('.tab.on');
-    if (on && box.scrollWidth > box.clientWidth) {
-      box.scrollLeft = Math.max(0, on.offsetLeft - 12);
-    }
+    ['#tabs', '#boardTabs'].forEach((sel) => {
+      const box = $(sel);
+      if (!box) return;
+      box.innerHTML = html;
+      // 접근성: 선택된 탭으로 스크롤 (모바일 가로 스크롤)
+      const on = box.querySelector('.tab.on');
+      if (on && box.scrollWidth > box.clientWidth) {
+        box.scrollLeft = Math.max(0, on.offsetLeft - 12);
+      }
+    });
   }
 
   function filtered() {
@@ -450,11 +512,20 @@
     renderRank();
     renderFilter();
     $('#searchReset').classList.toggle('on', !!state.q);
+    const bsi = $('#boardSearchInput');
+    if (bsi && bsi.value !== state.q) bsi.value = state.q;
     // 상단 메뉴 활성 표시 동기화
+    syncNav();
+  }
+
+  function syncNav() {
     $$('.nav button').forEach((b) => {
       const k = b.dataset.nav;
-      if (TOOL_VIEWS.indexOf(k) >= 0) { b.classList.toggle('on', state.view === k); return; }
-      const active = state.view === 'board' && ((k === state.category) || (k === 'all' && state.category === 'all'));
+      let active;
+      if (k === 'home') active = state.view === 'home';
+      else if (k === 'about') active = state.view === 'about';
+      else if (TOOL_VIEWS.indexOf(k) >= 0) active = state.view === k;
+      else active = state.view === 'board' && ((k === state.category) || (k === 'all' && state.category === 'all'));
       b.classList.toggle('on', active);
     });
   }
@@ -669,30 +740,33 @@
     both: '가족력과 최근 5년 병원 이용이 모두 있다고 답하셨습니다. 진단비 금액·정기 검진과 함께, 새 계약 시 알릴 의무(질문표) 내용을 확인해 보세요.'
   };
 
+  function scrollTopSmooth() {
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: 0, left: 0, behavior: reduce ? 'auto' : 'smooth' });
+  }
+
+  /* 메뉴 전환: 헤더는 그대로 두고 본문 영역(VIEWS[name] 섹션들)만 보여 줍니다 */
   function showView(name, opts) {
+    if (!VIEWS[name]) name = 'home';
     state.view = name;
-    const isTool = TOOL_VIEWS.indexOf(name) >= 0;
-    const board = $('#board'), teaser = $('#qcTeaser'), quick = $('#quickRow');
-    if (board) board.hidden = isTool;
-    if (teaser) teaser.hidden = isTool;
-    if (quick) quick.hidden = isTool;
-    const secs = { selfcheck: '#selfcheck', silson: '#silson', dispute: '#dispute', faq: '#faq', claimdocs: '#claimdocs', newyear: '#newyear', inquiry: '#inquiry' };
-    Object.keys(secs).forEach((k) => {
-      const el = $(secs[k]);
-      if (el) el.hidden = k !== name;
+    const show = VIEWS[name];
+    VIEW_SECS.forEach((sel) => {
+      const el = $(sel);
+      if (el) el.hidden = show.indexOf(sel) < 0;
     });
-    $$('.nav button').forEach((b) => {
-      const k = b.dataset.nav;
-      if (TOOL_VIEWS.indexOf(k) >= 0) { b.classList.toggle('on', k === name); return; }
-      b.classList.toggle('on', name === 'board' && (k === state.category || (k === 'all' && state.category === 'all')));
-    });
-    /* 공유 링크용 해시 (#claimdocs · #newyear …). 도구 화면일 때만 붙입니다. */
+    const tools = $('#boardTools');
+    if (tools) tools.hidden = name !== 'board';
+    document.body.setAttribute('data-view', name);
+    syncNav();
+    /* 공유 링크용 해시 (#claimdocs · #newyear …). 도구·소개 화면일 때만 붙입니다. */
     if (!opts || opts.hash !== false) {
       try {
         const base = location.pathname + location.search;
-        history.replaceState(null, '', isTool ? '#' + name : base);
+        history.replaceState(null, '', HASH_VIEWS.indexOf(name) >= 0 ? '#' + name : base);
       } catch (e) { /* 파일 모드 등 해시를 바꿀 수 없는 환경은 건너뜁니다 */ }
     }
+    /* 화면을 바꾸면 스크롤을 맨 위(헤더 아래 첫 화면)로 되돌립니다 */
+    if (!opts || opts.scroll !== false) scrollTopSmooth();
   }
 
   function qcSetStep(n) {
@@ -801,16 +875,16 @@
 
     const ask = $('#qcAsk');
     if (ask) ask.addEventListener('click', () => {
+      showView('about');
       const prof = $('#profiles');
-      prof.scrollIntoView({ behavior: 'smooth', block: 'start' });
       prof.classList.add('qc-flash');
       setTimeout(() => prof.classList.remove('qc-flash'), 2600);
-      toast('바로 위 설계사 카드의 오픈채팅·전화·문자로 편하게 물어보세요.');
+      toast('지점 설계사 카드의 오픈채팅·전화·문자로 편하게 물어보세요.');
     });
     const consult = $('#qcConsult');
     if (consult) consult.addEventListener('click', () => openConsultList());
     const again = $('#qcAgain');
-    if (again) again.addEventListener('click', () => { qcReset(); $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+    if (again) again.addEventListener('click', () => { qcReset(); scrollTopSmooth(); });
     const edit = $('#qcEdit');
     if (edit) edit.addEventListener('click', () => qcSetStep(2));
   }
@@ -830,10 +904,7 @@
 
   function bindSelfCheck() {
     const teaser = $('#qcTeaserBtn');
-    if (teaser) teaser.addEventListener('click', () => {
-      showView('selfcheck');
-      $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    if (teaser) teaser.addEventListener('click', () => showView('selfcheck'));
 
     const gens = $('#qcGens');
     if (gens) gens.addEventListener('change', (e) => {
@@ -855,7 +926,7 @@
     if (next1) next1.addEventListener('click', () => {
       if (!$('input[name="qcGen"]:checked')) { toast('실손보험 세대를 먼저 선택해 주세요. 모르시면 ‘잘 모름’을 골라 주세요.'); return; }
       qcSetStep(2);
-      $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollTopSmooth();
     });
     const back2 = $('#qcBack2');
     if (back2) back2.addEventListener('click', () => qcSetStep(1));
@@ -863,7 +934,7 @@
     if (next2) next2.addEventListener('click', () => {
       qcRenderResult();
       qcSetStep(3);
-      $('#selfcheck').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollTopSmooth();
     });
 
     // 기본 상태
@@ -1136,12 +1207,14 @@
     if (again) again.addEventListener('click', () => {
       $('#slResult').hidden = true;
       $('#slForm').hidden = false;
-      $('#silson').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      scrollTopSmooth();
     });
     const prof = $('#slProfiles');
     if (prof) prof.addEventListener('click', () => {
-      showView('board');
-      $('#profiles').scrollIntoView({ behavior: 'smooth', block: 'start' });
+      showView('about');
+      const p = $('#profiles');
+      p.classList.add('qc-flash');
+      setTimeout(() => p.classList.remove('qc-flash'), 2600);
     });
   }
 
@@ -2349,7 +2422,7 @@
           <div class="gtitle">지점 기본 정보</div>
           <div class="set-grid">
             ${f('s-org', '본부명', s.org_name, '프라임에셋 227본부')}
-            ${f('s-branch', '지사명', s.branch_name, 'OO지사')}
+            ${f('s-branch', '지사명', s.branch_name, '다솔지사')}
             ${f('s-tag', '한 줄 소개', s.tagline, '보험 정보 커뮤니티')}
             ${f('s-addr', '지점 위치(주소)', s.address, '서울시 …')}
             ${f('s-hours', '평일 상담 시간', s.hours, '평일 09:30 – 18:00')}
@@ -3152,6 +3225,14 @@
     renderInquiry();
   }
 
+  /* 헤더가 화면 상단에 붙어 있을 때(sticky)는 내부 점프 위치가 헤더에 가리지 않게 보정 */
+  function syncScrollPad() {
+    const hd = document.querySelector('.hd');
+    if (!hd) return;
+    const sticky = window.getComputedStyle(hd).position === 'sticky';
+    document.documentElement.style.scrollPaddingTop = sticky ? (hd.offsetHeight + 10) + 'px' : '0px';
+  }
+
   /* =================================================================
      상단 메뉴 · 셀프 점검 진입은 데이터 로드와 무관하게 바로 붙입니다.
      (Supabase 연결이 느린 환경에서도 메뉴가 죽어 있지 않도록)
@@ -3160,45 +3241,35 @@
     $$('.nav button').forEach((b) => {
       b.addEventListener('click', () => {
         const key = b.dataset.nav;
-        if (key === 'about') {
-          showView('board');
-          $$('.nav button').forEach((x) => x.classList.toggle('on', x === b));
-          $('#profiles').scrollIntoView({ behavior: 'smooth', block: 'start' });
-          return;
-        }
+        if (key === 'home') { showView('home'); return; }
+        if (key === 'about') { showView('about'); return; }
         if (TOOL_VIEWS.indexOf(key) >= 0) {
           showView(key);
-          $('#' + key).scrollIntoView({ behavior: 'smooth', block: 'start' });
           if (key === 'inquiry') renderInquiry();
           return;
         }
-        showView('board');
         state.category = key;
+        showView('board');
         renderAll();
-        $('#board').scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
+    });
+    /* 로고를 누르면 메인(홈) 화면으로 */
+    const brand = document.querySelector('.brand');
+    if (brand) brand.addEventListener('click', (e) => {
+      e.preventDefault();
+      showView('home');
     });
     const heroInquiry = $('#heroInquiryBtn');
     if (heroInquiry) heroInquiry.addEventListener('click', () => {
       showView('inquiry');
       renderInquiry();
-      $('#inquiry').scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     const claimTeaser = $('#claimTeaserBtn');
-    if (claimTeaser) claimTeaser.addEventListener('click', () => {
-      showView('claimdocs');
-      $('#claimdocs').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    if (claimTeaser) claimTeaser.addEventListener('click', () => showView('claimdocs'));
     const nyTeaser = $('#newYearTeaserBtn');
-    if (nyTeaser) nyTeaser.addEventListener('click', () => {
-      showView('newyear');
-      $('#newyear').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    if (nyTeaser) nyTeaser.addEventListener('click', () => showView('newyear'));
     const fqTeaser = $('#faqTeaserBtn');
-    if (fqTeaser) fqTeaser.addEventListener('click', () => {
-      showView('faq');
-      $('#faq').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    if (fqTeaser) fqTeaser.addEventListener('click', () => showView('faq'));
     bindSelfCheck();
     bindSilson();
     bindDispute();
@@ -3212,12 +3283,12 @@
   /* ================================================================= */
   document.addEventListener('DOMContentLoaded', () => {
     bindShell();
+    syncScrollPad();
+    window.addEventListener('resize', syncScrollPad);
     /* 공유 링크(#claimdocs · #newyear …)로 들어오면 그 화면을 바로 엽니다 */
     const startView = (location.hash || '').replace(/^#/, '');
-    if (TOOL_VIEWS.indexOf(startView) >= 0) {
-      showView(startView, { hash: false });
-      setTimeout(() => { const el = $('#' + startView); if (el) el.scrollIntoView({ block: 'start' }); }, 0);
-    }
+    if (VIEWS[startView] && startView !== 'home') showView(startView, { hash: false, scroll: false });
+    else showView('home', { hash: false, scroll: false });
     boot().then(() => {
       document.documentElement.setAttribute('data-app-ready', '1');
     }).catch((e) => {
