@@ -1476,3 +1476,59 @@ body[data-view="board"] .board{padding-top:26px;}
   .bsearch{width:100%;margin-left:0;}
   .bsearch input{flex:1;width:auto;min-width:0;}
 }
+
+/* =====================================================================
+   2026-12-23 홈(메인) 전용 — 🔒 최근 접수된 상담 문의 요약 카드
+   · 히어로 배너 바로 아래 첫 화면에 배치
+   · 최신 공개 문의 최대 5건 + (0~2건이면) [안내 예시] 2건
+   ===================================================================== */
+.hq{padding-top:16px;}
+.hq-card{position:relative;overflow:hidden;padding:14px 18px 12px;border:1px solid #D9C79D;border-radius:6px;
+  background:linear-gradient(180deg,#FFFDF8,#FBF7EE);box-shadow:0 8px 22px rgba(11,32,53,.07);}
+.hq-card:before{content:'';position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,var(--gold),#E0D0AE);}
+.hq-head{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--line2);}
+.hq-title{display:flex;align-items:flex-start;gap:10px;min-width:0;}
+.hq-title .srule{margin-top:5px;}
+.hq-tt{min-width:0;}
+.hq-hrow{display:flex;align-items:center;gap:6px 8px;flex-wrap:wrap;}
+.hq-hrow h2{font-family:var(--serif);font-weight:400;font-size:20px;letter-spacing:-.6px;color:var(--navy);line-height:1.35;}
+.hq-cnt{font-size:11.5px;font-weight:600;color:var(--gold-d);letter-spacing:.3px;border:1px solid #E2D5BA;padding:2px 8px;border-radius:9px;background:#FBF6EA;white-space:nowrap;}
+.hq-sub{margin-top:3px;font-size:12px;line-height:1.55;color:var(--muted);letter-spacing:-.1px;}
+.hq-sub b{color:var(--navy);font-weight:600;}
+.hq-cta{flex:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:36px;padding:0 14px;border-radius:4px;
+  background:var(--navy);color:#F3E9D4;font-size:12.5px;font-weight:700;letter-spacing:-.15px;white-space:nowrap;transition:.13s;}
+.hq-cta:hover{background:var(--navy2);}
+.hq-cta svg{width:11px;height:11px;stroke:#E3CEA2;stroke-width:2;fill:none;}
+.hq-list{display:flex;flex-direction:column;}
+.hq-row{display:flex;align-items:center;gap:4px 6px;flex-wrap:wrap;width:100%;padding:9px 4px;text-align:left;
+  border-bottom:1px solid var(--line2);background:transparent;font-size:13.5px;color:var(--body);letter-spacing:-.15px;transition:background .12s;}
+.hq-row:last-child{border-bottom:0;}
+.hq-row:hover{background:#FBF6EA;}
+.hq-row:hover .hq-nick{text-decoration:underline;text-decoration-color:#DCC79E;text-underline-offset:3px;}
+.hq-row:focus-visible{outline:2px solid var(--gold);outline-offset:-2px;}
+.hq-lock{font-size:12px;line-height:1;}
+.hq-ex-badge{flex:none;font-size:10.5px;font-weight:700;color:#8A6A2C;background:#FBF4E4;border:1px solid #E8D9B8;border-radius:6px;padding:1px 6px;letter-spacing:-.05px;}
+.hq-topic{font-weight:700;color:var(--navy);}
+.hq-nick{font-weight:600;color:var(--navy);}
+.hq-dot{color:#B8AE9A;}
+.hq-date{color:var(--faint);font-size:12px;}
+.hq-status{font-size:10.5px;font-weight:700;border-radius:9px;padding:2px 8px;border:1px solid #E8D9B8;background:#FBF4E4;color:#8A6A2C;white-space:nowrap;}
+.hq-status.done{border-color:#DCE5D6;background:#F1F6EE;color:#3F6B4A;}
+.hq-arrow{margin-left:auto;display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:600;color:var(--gold-d);white-space:nowrap;}
+.hq-arrow svg{width:9px;height:9px;stroke:var(--gold-d);stroke-width:2;fill:none;}
+.hq-note{padding:8px 4px 2px;font-size:11.5px;line-height:1.6;color:var(--faint);letter-spacing:-.05px;}
+.hq-note b{color:var(--muted);font-weight:600;}
+.hq-note.ex{padding-top:9px;margin-top:2px;border-top:1px dashed var(--line);}
+.hq-note.err,.hq-note.err b{color:var(--danger);}
+@media (max-width:760px){
+  .hq{padding-top:12px;}
+  .hq-card{padding:12px 13px 10px;}
+  .hq-hrow h2{font-size:18px;}
+  .hq-cta{width:100%;}
+  .hq-row{padding:10px 2px;font-size:12.5px;}
+  /* 모바일 홈에서는 메뉴 바로 아래(히어로 위)에 최근 문의 카드를 먼저 보여 줍니다 */
+  body[data-view="home"] main{display:flex;flex-direction:column;}
+  body[data-view="home"] main>*{order:3;}
+  body[data-view="home"] main>.hq{order:1;padding:12px 0 14px;}
+  body[data-view="home"] main>.hero{order:2;}
+}

@@ -9,7 +9,7 @@
 <meta property="og:title" content="프라임에셋 227본부 다솔지사 · 보험 정보 커뮤니티">
 <meta property="og:description" content="지점 설계사 5인이 직접 쓰는 보상·청구 정보. 작성자 배지에서 바로 상담 연결.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="css/style.css?v=20261223b">
+<link rel="stylesheet" href="css/style.css?v=20261223c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B2035'/%3E%3Crect x='1' y='1' width='30' height='30' fill='none' stroke='%23C2A469'/%3E%3Ctext x='16' y='22' font-family='serif' font-size='16' fill='%23C2A469' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
 </head>
 <body>
@@ -75,6 +75,28 @@
         <div class="stat"><span class="k">평균 회신 시간</span><span class="v" id="statReply">–<s>분</s></span></div>
         <div class="hero-note" id="heroNote"><b>지점 상담 시간</b>평일 09:30 – 18:00 · 토요일 예약 상담<br>5인 모두 오픈채팅 상시 접수</div>
       </aside>
+    </div>
+  </section>
+
+  <!-- ============================ 🔒 최근 접수된 상담 문의 (홈 전용) ============================ -->
+  <section class="sec hq" id="homeInquiries" aria-labelledby="homeInqTitle">
+    <div class="hq-card">
+      <div class="hq-head">
+        <div class="hq-title">
+          <span class="srule" aria-hidden="true"></span>
+          <div class="hq-tt">
+            <div class="hq-hrow">
+              <h2 id="homeInqTitle">🔒 최근 접수된 상담 문의</h2>
+              <span class="hq-cnt" id="homeInqCount">–</span>
+            </div>
+            <p class="hq-sub">관심 분야 · 마스킹 닉네임 · 날짜 · 처리 상태만 공개 · 내용은 <b>4자리 비밀번호</b>를 아는 본인만 열람</p>
+          </div>
+        </div>
+        <button type="button" class="hq-cta" id="homeInqCta">문의 남기기 / 전체 보기
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+      <div class="hq-list" id="homeInqList"><!-- JS --></div>
     </div>
   </section>
 
@@ -736,9 +758,9 @@
 
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
-<script src="js/demo-data.js?v=20261223b"></script>
+<script src="js/demo-data.js?v=20261223c"></script>
 <script src="js/dispute-data.js"></script>
-<script src="js/supabase-client.js?v=20261223b"></script>
-<script src="js/app.js?v=20261223b"></script>
+<script src="js/supabase-client.js?v=20261223c"></script>
+<script src="js/app.js?v=20261223c"></script>
 </body>
 </html>

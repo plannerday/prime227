@@ -81,6 +81,8 @@
     iqLoadError: '',
     iqPublic: [],       // 🔒 최근 상담 문의 내역 — 누구나 보는 마스킹된 목록(id·topic·masked_nickname·status·created_at만)
     iqPublicError: '',
+    iqPublicFetchedAt: 0,   // 공개 문의 목록을 마지막으로 불러온 시각(홈 카드 동기화용)
+    booted: false,          // 첫 데이터 로드 완료 여부
     iqPubPinFor: null,  // 비밀번호 입력창이 열린 문의 id
     iqPubPinErr: '',
     iqPubOpenId: null,  // 비밀번호로 열람 성공한 문의 id
@@ -97,7 +99,7 @@
      · board : 게시판 단독(카테고리·검색 포함)  · about : 지점 소개(설계사 5인 카드)
      · 나머지 : 각 도구 섹션 단독 */
   const VIEWS = {
-    home:      ['#hero', '#profiles', '#qcTeaser', '#quickRow', '#board'],
+    home:      ['#hero', '#homeInquiries', '#profiles', '#qcTeaser', '#quickRow', '#board'],
     board:     ['#board'],
     about:     ['#profiles'],
     selfcheck: ['#selfcheck'],
@@ -108,7 +110,7 @@
     newyear:   ['#newyear'],
     inquiry:   ['#inquiry']
   };
-  const VIEW_SECS = ['#hero', '#profiles', '#qcTeaser', '#quickRow', '#board',
+  const VIEW_SECS = ['#hero', '#homeInquiries', '#profiles', '#qcTeaser', '#quickRow', '#board',
     '#selfcheck', '#silson', '#dispute', '#faq', '#claimdocs', '#newyear', '#inquiry'];
   /* 공유 링크(#claimdocs · #newyear …)로 열 수 있는 뷰 */
   const HASH_VIEWS = TOOL_VIEWS.concat(['about']);
@@ -254,6 +256,8 @@
       renderFqCta();
       renderTexts();
     });
+    state.booted = true;
+    startHomePoll();
   }
 
   async function reloadData() {
@@ -279,6 +283,7 @@
     state.posts = posts;
     state.inquiries = inquiries;
     state.iqPublic = pubInquiries;
+    state.iqPublicFetchedAt = Date.now();
     renderAll();
     renderTexts();
     renderAuth();
@@ -779,6 +784,8 @@
     }
     /* 화면을 바꾸면 스크롤을 맨 위(헤더 아래 첫 화면)로 되돌립니다 */
     if (!opts || opts.scroll !== false) scrollTopSmooth();
+    /* 홈 화면에 들어오면 최근 문의 카드를 최신 상태로 맞춥니다 */
+    if (name === 'home') { renderHomeInquiries(); refreshHomeInquiriesQuiet(); }
   }
 
   function qcSetStep(n) {
@@ -3200,7 +3207,128 @@
     state.iqPubPinErr = '';
     state.iqPubOpenId = null;
     state.iqPubDetail = null;
+    state.iqPublicFetchedAt = Date.now();
     renderPublicBoard();
+    renderHomeInquiries();
+  }
+
+  /* ---------------- 홈(메인) 전용 — 🔒 최근 접수된 상담 문의 요약 카드 ---------------- */
+  const HOME_IQ_MAX = 5;       // 홈에 표시할 실제 문의 최대 건수
+  const HOME_IQ_EX_MIN = 3;    // 실제 문의가 이보다 적으면(0~2건) [안내 예시] 2건을 함께 표시
+
+  function homeIqRow(it) {
+    const isDone = it.status === '답변완료';
+    return `<button type="button" class="hq-row" data-hq-pub="${esc(it.id)}" aria-label="[${esc(it.topic)}] ${esc(it.masked_nickname || '익명')} 문의 — 1분 간편 문의에서 비밀번호로 열기">
+        <span class="hq-lock" aria-hidden="true">🔒</span>
+        <span class="hq-topic">[${esc(it.topic)}]</span>
+        <span class="hq-nick">${esc(it.masked_nickname || '익명')}</span>
+        <span class="hq-dot">·</span>
+        <span class="hq-date">${esc(fmtDate(it.created_at))}</span>
+        <span class="hq-dot">·</span>
+        <span class="hq-status${isDone ? ' done' : ''}">${isDone ? '답변완료' : '접수 대기'}</span>
+        <span class="hq-arrow">열기 ${I.arrow}</span>
+      </button>`;
+  }
+
+  function homeIqExRow(ex) {
+    return `<button type="button" class="hq-row ex" data-hq-ex="${esc(ex.key)}" aria-label="[안내 예시] ${esc(ex.topic)} — 1분 간편 문의에서 예시 보기">
+        <span class="hq-ex-badge">[안내 예시]</span>
+        <span class="hq-lock" aria-hidden="true">🔒</span>
+        <span class="hq-topic">[${esc(ex.topic)}]</span>
+        <span class="hq-nick">${esc(ex.title)}</span>
+        <span class="hq-arrow">보기 ${I.arrow}</span>
+      </button>`;
+  }
+
+  function renderHomeInquiries() {
+    const box = $('#homeInqList');
+    if (!box) return;
+    const rows = (state.iqPublic || [])
+      .slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .slice(0, HOME_IQ_MAX);
+    const cnt = $('#homeInqCount');
+    if (cnt) cnt.textContent = rows.length ? `최근 ${rows.length}건` : '접수 0건';
+    const showEx = rows.length < HOME_IQ_EX_MIN;
+    let html = '';
+    if (state.iqPublicError && !rows.length) {
+      html += `<div class="hq-note err"><b>최근 문의를 불러오지 못했습니다.</b> 잠시 후 다시 확인해 주세요. 아래 [안내 예시]로 작성 방법은 먼저 보실 수 있습니다.</div>`;
+    } else if (!rows.length) {
+      html += `<div class="hq-note"><b>아직 접수된 문의가 없습니다.</b> 첫 문의를 남기면 이곳에 마스킹된 목록이 바로 표시됩니다.</div>`;
+    }
+    html += rows.map(homeIqRow).join('');
+    if (showEx) {
+      html += `<div class="hq-note ex"><b>[안내 예시]</b>는 실제 고객 문의·후기가 아닌 작성 예시입니다. 누르면 문의·답변 형식을 볼 수 있습니다.</div>`;
+      html += IQ_EXAMPLES.map(homeIqExRow).join('');
+    }
+    box.innerHTML = html;
+  }
+
+  /* 홈 카드에서 문의 행·예시·문의 남기기를 누르면 1분 간편 문의 화면의 해당 위치로 이동 */
+  function homeInquiryGo(kind, key) {
+    if (kind === 'form') {
+      showView('inquiry');
+      renderInquiry();
+      return;
+    }
+    const safe = String(key || '').replace(/["\\]/g, '\\$&');
+    showView('inquiry', { scroll: false });
+    state.iqExOpen = null;
+    state.iqPubPinFor = null; state.iqPubPinErr = '';
+    state.iqPubOpenId = null; state.iqPubDetail = null;
+    if (kind === 'ex') state.iqExOpen = key;
+    else state.iqPubPinFor = key;
+    renderInquiry();
+    const sel = kind === 'ex'
+      ? `#iqPublicBoard [data-iq-ex-item="${safe}"]`
+      : `#iqPublicBoard [data-iq-pub-id="${safe}"]`;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    requestAnimationFrame(() => {
+      const target = document.querySelector(sel);
+      if (target) target.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
+      if (kind === 'pub') {
+        setTimeout(() => {
+          const inp = $('#iqPublicBoard .iq-pin-inp');
+          if (inp) inp.focus({ preventScroll: true });
+        }, reduce ? 60 : 380);
+      }
+    });
+  }
+
+  function bindHomeInquiries() {
+    const box = $('#homeInqList');
+    if (box) box.addEventListener('click', (e) => {
+      const ex = e.target.closest('[data-hq-ex]');
+      if (ex) { homeInquiryGo('ex', ex.dataset.hqEx); return; }
+      const pub = e.target.closest('[data-hq-pub]');
+      if (pub) homeInquiryGo('pub', pub.dataset.hqPub);
+    });
+    const cta = $('#homeInqCta');
+    if (cta) cta.addEventListener('click', () => homeInquiryGo('form'));
+  }
+
+  /* 홈에 머무는 동안 새 문의·답변 상태를 주기적으로 반영 (30초) */
+  let homePoll = null;
+  async function pullHomeInquiries() {
+    if (!state.booted || document.hidden) return;
+    if (state.view !== 'home' && state.view !== 'inquiry') return;
+    try {
+      const rows = await DB.getPublicInquiries(20);
+      state.iqPublicFetchedAt = Date.now();
+      if (JSON.stringify(rows) === JSON.stringify(state.iqPublic)) return;
+      state.iqPublic = rows;
+      state.iqPublicError = '';
+      if (state.view === 'home') renderHomeInquiries();
+      else { renderPublicBoard(); renderHomeInquiries(); }
+    } catch (e) { /* 조용히 넘어가고 다음 주기에 다시 시도 */ }
+  }
+  function refreshHomeInquiriesQuiet() {
+    if (!state.booted) return;
+    if (Date.now() - (state.iqPublicFetchedAt || 0) < 20000) return;
+    pullHomeInquiries();
+  }
+  function startHomePoll() {
+    if (homePoll) return;
+    homePoll = setInterval(() => { pullHomeInquiries(); }, 30000);
   }
 
   function renderInbox() {
@@ -3280,6 +3408,7 @@
     inbox.hidden = !staff;
     if (staff) renderInbox();
     renderPublicBoard();
+    renderHomeInquiries();
   }
 
   function bindInquiry() {
@@ -3570,6 +3699,7 @@
     if (nyTeaser) nyTeaser.addEventListener('click', () => showView('newyear'));
     const fqTeaser = $('#faqTeaserBtn');
     if (fqTeaser) fqTeaser.addEventListener('click', () => showView('faq'));
+    bindHomeInquiries();
     bindSelfCheck();
     bindSilson();
     bindDispute();
