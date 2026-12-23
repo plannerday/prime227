@@ -1257,7 +1257,16 @@ img{max-width:100%;display:block;}
 .iq-contact .sel{padding:10px 8px;font-size:13.5px;}
 .iq-contact .inp:disabled{background:#F4F0E8;color:var(--faint);cursor:not-allowed;}
 .iq-help{margin-top:5px;font-size:11.5px;line-height:1.6;color:var(--faint);letter-spacing:-.1px;}
-.iq-help-contact{margin-top:-8px;margin-bottom:14px;}
+.iq-help-contact{margin-top:-8px;margin-bottom:12px;}
+.iq-help-contact b{color:var(--navy);font-weight:600;}
+.iq-consent{padding:11px 13px 10px;margin-bottom:4px;border:1px solid var(--line);border-radius:4px;background:#fff;}
+.iq-agree{display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:12.5px;line-height:1.55;font-weight:600;color:var(--navy);letter-spacing:-.15px;}
+.iq-agree input{flex:none;width:16px;height:16px;margin-top:1px;accent-color:#B99A5D;cursor:pointer;}
+.iq-agree b{color:#8A6A2C;font-weight:700;}
+.iq-agree:has(input:focus-visible){outline:2px solid var(--gold);outline-offset:3px;border-radius:2px;}
+.iq-privacy{list-style:none;margin:8px 0 0 24px;padding:8px 0 0;border-top:1px dashed var(--line2);display:flex;flex-direction:column;gap:2px;}
+.iq-privacy li{font-size:11.5px;line-height:1.6;color:var(--muted);letter-spacing:-.1px;}
+.iq-privacy li b{display:inline-block;min-width:56px;margin-right:4px;color:var(--faint);font-weight:600;}
 .iq-form .err{display:none;margin:4px 0 2px;padding:9px 11px;border:1px solid #EEDBD6;border-radius:3px;background:#FDF8F6;font-size:12.5px;line-height:1.6;color:var(--danger);letter-spacing:-.1px;}
 .iq-form .err.on{display:block;}
 .iq-foot{margin-top:4px;}
@@ -1266,7 +1275,13 @@ img{max-width:100%;display:block;}
 .iq-done h3{font-family:var(--serif);font-weight:400;font-size:21px;letter-spacing:-.6px;color:var(--navy);}
 .iq-done p{margin:7px auto 0;max-width:440px;font-size:13px;line-height:1.7;color:var(--muted);letter-spacing:-.1px;}
 .iq-done p b{color:var(--navy);font-weight:700;}
-.iq-done .qc-btn{margin-top:14px;}
+.iq-done-acts{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:14px;}
+.iq-done .qc-btn{margin-top:0;text-decoration:none;}
+.iq-done .iq-chat-btn{background:linear-gradient(180deg,#F6D879,#E8BF3F);color:#20180A;font-weight:700;box-shadow:0 4px 12px rgba(194,164,105,.24);}
+.iq-done .iq-chat-btn:hover{filter:brightness(1.03);}
+.iq-done .iq-chat-btn[hidden]{display:none;}
+.iq-done .iq-again-btn{border:1px solid #DDD2BC;background:#fff;color:var(--navy);}
+.iq-done .iq-again-btn:hover{background:#FBF6EA;border-color:var(--gold);}
 
 /* 직원 문의함 */
 .iq-inbox-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid var(--line2);}

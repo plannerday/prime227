@@ -3007,7 +3007,9 @@
 
   /* =================================================================
      1분 간편 문의함 — 고객 접수 폼 + 직원 전용 문의함
-     · 고객(비로그인 포함): 관심 분야·내용·닉네임(선택)·연락처(선택) → anon INSERT
+     · 고객(비로그인 포함): 관심 분야·내용·닉네임(선택)·연락처(필수: 카톡 ID/이메일)
+       + 개인정보 수집·이용 동의(필수) → anon INSERT
+     · 접수 완료 화면: 지점 오픈채팅 링크가 설정돼 있으면 바로가기 버튼 노출
      · 직원 로그인: 들어온 문의 목록·상태(접수 → 답변완료)
      ================================================================= */
   const IQ_TOPIC_LABEL = {
@@ -3016,20 +3018,42 @@
   };
 
   function iqSyncContact() {
-    const type = $('#iqContactType').value;
+    const type = $('#iqContactType').value === 'email' ? 'email' : 'kakao';
     const inp = $('#iqContactValue');
     if (!inp) return;
-    inp.disabled = type === 'none';
-    if (type === 'none') {
-      inp.value = '';
-      inp.type = 'text';
-      inp.placeholder = '연락처 종류를 먼저 골라 주세요';
-    } else if (type === 'kakao') {
+    inp.disabled = false;
+    if (type === 'kakao') {
       inp.type = 'text';
       inp.placeholder = '예) kakaoid (오픈채팅 프로필 ID)';
     } else {
       inp.type = 'email';
       inp.placeholder = '예) name@example.com';
+    }
+  }
+
+  /* 접수 완료 화면의 '오픈채팅으로 바로 문의하기' 링크:
+     지점 설정(state.settings.open_chat_url) → 지사장(대표) 오픈채팅 순으로 찾고,
+     자리표시(0이 5자리 이상·빈 값·…)는 링크로 쓰지 않습니다. */
+  function iqOpenChatUrl() {
+    const fromSettings = state.settings && state.settings.open_chat_url;
+    if (safeUrl(fromSettings) && !isPlaceholderChat(fromSettings)) return safeUrl(fromSettings);
+    const banner = state.banner || [];
+    const lead = banner.find((s) => s.role === 'branch_manager') || banner[0];
+    const fromLead = lead && lead.open_chat_url;
+    if (safeUrl(fromLead) && !isPlaceholderChat(fromLead)) return safeUrl(fromLead);
+    return '';
+  }
+
+  function iqSyncDoneChat() {
+    const a = $('#iqOpenChat');
+    if (!a) return;
+    const url = iqOpenChatUrl();
+    if (url) {
+      a.href = url;
+      a.hidden = false;
+    } else {
+      a.href = '#';
+      a.hidden = true;
     }
   }
 
@@ -3134,29 +3158,32 @@
       const topic = topicEl ? topicEl.value : '';
       const contentVal = content.value.trim();
       const nickname = $('#iqNickname').value.trim();
-      const ctype = $('#iqContactType').value;
+      const ctype = $('#iqContactType').value === 'email' ? 'email' : 'kakao';
       const cval = $('#iqContactValue').value.trim();
+      const agree = $('#iqAgree');
 
       if (!topic) { fail('관심 분야를 하나 골라 주세요.'); $('#iqTopics').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       if (contentVal.length < 2) { fail('궁금한 내용을 2자 이상 적어 주세요.'); content.focus(); return; }
-      if (ctype === 'kakao' && (cval.length < 2 || /\s/.test(cval))) { fail('카톡 ID를 입력하거나, 연락처를 받지 않으려면 ‘연락처 안 남김’을 골라 주세요.'); $('#iqContactValue').focus(); return; }
-      if (ctype === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cval)) { fail('이메일 주소 형식을 확인해 주세요. (예: name@example.com)'); $('#iqContactValue').focus(); return; }
+      if (ctype === 'kakao' && (cval.length < 2 || /\s/.test(cval))) { fail('답변 받을 카톡 ID를 입력해 주세요. (공백 없이 2자 이상)'); $('#iqContactValue').focus(); return; }
+      if (ctype === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cval)) { fail('답변 받을 이메일 주소 형식을 확인해 주세요. (예: name@example.com)'); $('#iqContactValue').focus(); return; }
+      if (!agree || !agree.checked) { fail('개인정보 수집·이용에 동의해 주셔야 문의를 접수할 수 있습니다.'); if (agree) agree.focus(); return; }
 
       submitBtn.disabled = true; submitBtn.textContent = '접수 중…';
       try {
         await DB.createInquiry({
           topic, nickname, content: contentVal,
           contact_type: ctype,
-          contact_value: ctype === 'none' ? '' : cval
+          contact_value: cval
         });
         form.reset();
         $$('#iqTopics .iq-topic').forEach((l) => l.classList.remove('on'));
         count.textContent = '0 / 300';
         iqSyncContact();
-        const doneMsg = ctype === 'none'
-          ? '답변을 받을 연락처를 남기지 않으셨습니다. 답변을 원하시면 다음 문의 때 카톡 ID나 이메일을 함께 남겨 주세요.'
-          : `답변은 남겨 주신 <b>${IQ_TOPIC_LABEL[ctype]}</b> <b>${esc(cval)}</b>로 드립니다.`;
+        const chatUrl = iqOpenChatUrl();
+        const doneMsg = `답변은 남겨 주신 <b>${IQ_TOPIC_LABEL[ctype]}</b> <b>${esc(cval)}</b>로 드립니다.`
+          + (chatUrl ? '<br>기다리지 않고 바로 궁금한 점을 더 물어보시려면 아래 오픈채팅을 눌러 주세요.' : '');
         $('#iqDoneMsg').innerHTML = `‘${esc(topic)}’ 문의를 남겨 주셨습니다.<br>${doneMsg}`;
+        iqSyncDoneChat();
         form.hidden = true;
         $('#iqDone').hidden = false;
         toast('문의가 접수되었습니다.', 'ok');

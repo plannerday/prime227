@@ -474,13 +474,18 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
        · deleteInquiry        : 지사장·관리자만(스팸·테스트 정리) */
     async createInquiry(input) {
       const now = new Date().toISOString();
-      const contactType = ['none', 'kakao', 'email'].indexOf(input.contact_type) >= 0 ? input.contact_type : 'none';
+      /* 연락처는 카톡 ID 또는 이메일 중 하나를 필수로 받습니다(2026-12-23 개편).
+         DB의 check 제약(contact_type in ('none','kakao','email'))에는 kakao/email만 보내므로
+         기존 SQL을 이미 실행한 DB에서도 그대로 호환됩니다. */
+      const contactType = input.contact_type === 'email' ? 'email' : (input.contact_type === 'kakao' ? 'kakao' : '');
+      const contactValue = String(input.contact_value || '').trim().slice(0, 120);
+      if (!contactType || contactValue.length < 2) throw new Error('답변 받을 카톡 ID 또는 이메일을 입력해 주세요.');
       const row = {
         topic: input.topic,
         nickname: String(input.nickname || '').trim().slice(0, 30),
         content: String(input.content || '').trim().slice(0, 500),
         contact_type: contactType,
-        contact_value: contactType === 'none' ? '' : String(input.contact_value || '').trim().slice(0, 120)
+        contact_value: contactValue
       };
       if (this.mode === 'demo') {
         const list = store.read(K.inquiries, DEMO.inquiries || []);
