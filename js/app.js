@@ -3182,29 +3182,53 @@
   }
 
   /* 접수 완료 화면의 '오픈채팅으로 바로 문의하기' 링크:
-     지점 설정(state.settings.open_chat_url) → 지사장(대표) 오픈채팅 순으로 찾고,
-     자리표시(0이 5자리 이상·빈 값·…)는 링크로 쓰지 않습니다. */
-  function iqOpenChatUrl() {
-    const fromSettings = state.settings && state.settings.open_chat_url;
-    if (safeUrl(fromSettings) && !isPlaceholderChat(fromSettings)) return safeUrl(fromSettings);
-    const banner = state.banner || [];
-    const lead = banner.find((s) => s.role === 'branch_manager') || banner[0];
-    const fromLead = lead && lead.open_chat_url;
-    if (safeUrl(fromLead) && !isPlaceholderChat(fromLead)) return safeUrl(fromLead);
-    return '';
+     · 담당 설계사를 지정해 접수했으면 그 설계사(state.banner / state.staff)의 open_chat_url을 최우선으로 씁니다.
+     · 지정 설계사 오픈채팅이 없으면 지점 설정(state.settings.open_chat_url) → 지사장(대표) 오픈채팅 순으로 폴백합니다.
+     · 자리표시(0이 5자리 이상·빈 값·…)는 링크로 쓰지 않으며, 유효한 URL이 없으면 버튼을 숨깁니다. */
+  function iqValidChatUrl(u) {
+    const url = safeUrl(u);
+    return url && !isPlaceholderChat(u) ? url : '';
   }
 
-  function iqSyncDoneChat() {
-    const a = $('#iqOpenChat');
-    if (!a) return;
-    const url = iqOpenChatUrl();
-    if (url) {
-      a.href = url;
+  function iqBranchOpenChatUrl() {
+    const fromSettings = iqValidChatUrl(state.settings && state.settings.open_chat_url);
+    if (fromSettings) return fromSettings;
+    const banner = state.banner || [];
+    const lead = banner.find((s) => s.role === 'branch_manager') || banner[0];
+    return iqValidChatUrl(lead && lead.open_chat_url);
+  }
+
+  /* 반환: { url, label, who } — who는 지정 설계사 본인 오픈채팅으로 바로 연결될 때만 이름(안내 문구용) */
+  function iqDoneChatTarget(pickedStaff) {
+    if (pickedStaff) {
+      const own = iqValidChatUrl(pickedStaff.open_chat_url);
+      if (own) {
+        const who = iqStaffLabel(pickedStaff);
+        return { url: own, label: `💬 ${who} 오픈채팅으로 바로 문의하기`, who };
+      }
+    }
+    const branch = iqBranchOpenChatUrl();
+    if (!branch) return null;
+    return {
+      url: branch,
+      label: pickedStaff ? '💬 지점 오픈채팅으로 바로 문의하기' : '💬 오픈채팅으로 바로 문의하기',
+      who: ''
+    };
+  }
+
+  function iqSyncDoneChat(pickedStaff) {
+    const a = $('#iqDoneChat');
+    if (!a) return null;
+    const target = iqDoneChatTarget(pickedStaff);
+    if (target) {
+      a.href = target.url;
+      a.textContent = target.label;
       a.hidden = false;
     } else {
       a.href = '#';
       a.hidden = true;
     }
+    return target;
   }
 
   function iqContactOf(i) {
@@ -3591,15 +3615,18 @@
         count.textContent = '0 / 300';
         iqSyncContact();
         iqSyncStaffPick();
-        const chatUrl = iqOpenChatUrl();
-        const doneMsg = `답변은 남겨 주신 <b>${IQ_TOPIC_LABEL[ctype]}</b> <b>${esc(cval)}</b>로 드립니다.`
-          + (chatUrl ? '<br>기다리지 않고 바로 궁금한 점을 더 물어보시려면 아래 오픈채팅을 눌러 주세요.' : '');
+        const chatTarget = iqSyncDoneChat(pickedStaff);
+        const chatGuide = chatTarget
+          ? (chatTarget.who
+              ? `<br>기다리지 않고 바로 궁금한 점을 더 물어보시려면 아래 <b>${esc(chatTarget.who)} 오픈채팅</b>을 눌러 주세요.`
+              : '<br>기다리지 않고 바로 궁금한 점을 더 물어보시려면 아래 오픈채팅을 눌러 주세요.')
+          : '';
+        const doneMsg = `답변은 남겨 주신 <b>${IQ_TOPIC_LABEL[ctype]}</b> <b>${esc(cval)}</b>로 드립니다.` + chatGuide;
         const whoTxt = staffLabel
           ? `‘${esc(topic)}’ 문의를 <b>${esc(staffLabel)}</b>에게 남겨 주셨습니다.`
           : `‘${esc(topic)}’ 문의를 남겨 주셨습니다.`;
         $('#iqDoneMsg').innerHTML = whoTxt + `<br>${doneMsg}`
           + '<br>접수할 때 정한 <b>숫자 4자리 비밀번호</b>로 아래 <b>「🔒 최근 상담 문의 내역」</b>에서 내 문의와 답변을 다시 확인할 수 있습니다.';
-        iqSyncDoneChat();
         form.hidden = true;
         $('#iqDone').hidden = false;
         toast('문의가 접수되었습니다.', 'ok');
