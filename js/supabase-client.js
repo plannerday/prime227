@@ -26,6 +26,37 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
   };
   const clone = (v) => JSON.parse(JSON.stringify(v));
 
+  /* 조회 비밀번호(4자리) → SHA-256 hex.
+     · 실제 Supabase 모드: DB의 create_public_inquiry / unlock_inquiry 함수가 서버에서 해시·비교
+     · 데모 모드: 브라우저 Web Crypto로 해시해 localStorage에 저장(평문 비밀번호는 저장하지 않음) */
+  async function sha256Hex(str) {
+    const data = new TextEncoder().encode(String(str));
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await window.crypto.subtle.digest('SHA-256', data);
+      return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    /* 비보안 환경의 데모 전용 대체 해시(평문 저장 방지용) */
+    let h1 = 0x811c9dc5, h2 = 0x01000193;
+    for (let i = 0; i < data.length; i++) {
+      h1 = Math.imul(h1 ^ data[i], 0x01000193) >>> 0;
+      h2 = Math.imul(h2 + data[i], 0x85ebca6b) >>> 0;
+    }
+    return ('demo' + h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).padEnd(64, '0');
+  }
+
+  /* 공개 목록용 닉네임 마스킹 — 비어 있으면 '익명', 2글자 이하는 '김*', 3글자 이상은 '김*연' */
+  function maskNickname(name) {
+    const s = String(name == null ? '' : name).trim();
+    if (!s) return '익명';
+    const chars = Array.from(s);
+    if (chars.length <= 2) return chars[0] + '*';
+    return chars[0] + '*' + chars[chars.length - 1];
+  }
+
+  const IQ_PIN_RE = /^[0-9]{4}$/;
+  const IQ_PIN_MAX_FAIL = 5;
+  const IQ_PIN_LOCK_MS = 10 * 60 * 1000;
+
   const hasCreds = () =>
     !!(String(window.SUPABASE_URL).trim() && String(window.SUPABASE_ANON_KEY).trim());
 
@@ -468,18 +499,20 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
     },
 
     /* ---------------- 1분 간편 문의함 ----------------
-       · createInquiry        : 고객(비로그인 포함) 접수 — anon INSERT
+       · createInquiry        : 고객(비로그인 포함) 접수 — create_public_inquiry RPC(서버 해시)
        · listInquiries        : 직원만 전체 조회
        · updateInquiryStatus  : 직원만 상태 변경(접수 ↔ 답변완료)
+       · replyInquiry         : 직원 답변 저장(staff_reply + 답변완료 + replied_at)
+       · getPublicInquiries   : 누구나 — 마스킹된 목록만(id·topic·masked_nickname·status·created_at)
+       · unlockInquiry        : 누구나 — 4자리 비밀번호 해시 일치 시에만 content·staff_reply·replied_at
        · deleteInquiry        : 지사장·관리자만(스팸·테스트 정리) */
     async createInquiry(input) {
       const now = new Date().toISOString();
-      /* 연락처는 카톡 ID 또는 이메일 중 하나를 필수로 받습니다(2026-12-23 개편).
-         DB의 check 제약(contact_type in ('none','kakao','email'))에는 kakao/email만 보내므로
-         기존 SQL을 이미 실행한 DB에서도 그대로 호환됩니다. */
       const contactType = input.contact_type === 'email' ? 'email' : (input.contact_type === 'kakao' ? 'kakao' : '');
       const contactValue = String(input.contact_value || '').trim().slice(0, 120);
       if (!contactType || contactValue.length < 2) throw new Error('답변 받을 카톡 ID 또는 이메일을 입력해 주세요.');
+      const pin = String(input.pin || '').trim();
+      if (!IQ_PIN_RE.test(pin)) throw new Error('조회 비밀번호를 숫자 4자리로 입력해 주세요.');
       const row = {
         topic: input.topic,
         nickname: String(input.nickname || '').trim().slice(0, 30),
@@ -490,16 +523,27 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       if (this.mode === 'demo') {
         const list = store.read(K.inquiries, DEMO.inquiries || []);
         const item = Object.assign({
-          id: 'inq-' + Date.now(),
+          id: 'inq-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
           status: '접수', memo: '',
+          pin_hash: await sha256Hex(pin),
+          staff_reply: '', replied_at: null,
+          pin_fail_count: 0, pin_locked_until: null,
           created_at: now, updated_at: now, handled_at: null, handled_by: null
         }, row);
         list.unshift(item);
         if (!store.write(K.inquiries, list)) throw new Error('브라우저 저장 공간이 부족해 문의를 저장하지 못했습니다.');
         return item;
       }
-      /* anon에게 SELECT 권한은 없으므로 RETURNING 없이 INSERT만 합니다. */
-      const { error } = await this.client.from('inquiries').insert(row);
+      /* anon은 테이블에 직접 접근하지 못하고 이 SECURITY DEFINER RPC만 호출합니다.
+         비밀번호 해시·4자리 검증·연락처 검증은 모두 DB 함수 안에서 처리됩니다. */
+      const { error } = await this.client.rpc('create_public_inquiry', {
+        p_topic: row.topic,
+        p_content: row.content,
+        p_nickname: row.nickname,
+        p_contact_type: row.contact_type,
+        p_contact_value: row.contact_value,
+        p_pin: pin
+      });
       if (error) throw error;
       return true;
     },
@@ -511,7 +555,7 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       }
       if (!this.isStaff()) throw new Error('직원만 문의함을 볼 수 있습니다.');
       const { data, error } = await this.client.from('inquiries')
-        .select('id,topic,nickname,content,contact_type,contact_value,status,memo,created_at,updated_at,handled_at,handled_by')
+        .select('id,topic,nickname,content,contact_type,contact_value,status,memo,staff_reply,replied_at,created_at,updated_at,handled_at,handled_by')
         .order('created_at', { ascending: false })
         .limit(300);
       if (error) throw error;
@@ -538,6 +582,98 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
         .maybeSingle();
       if (error) throw error;
       return data;
+    },
+
+    /* 직원 답변 저장 — status='답변완료', staff_reply, replied_at(트리거가 서버 시각 기록) */
+    async replyInquiry(id, reply) {
+      const text = String(reply || '').trim().slice(0, 1000);
+      if (text.length < 2) throw new Error('답변 내용을 2자 이상 적어 주세요.');
+      if (this.mode === 'demo') {
+        const list = store.read(K.inquiries, DEMO.inquiries || []);
+        const item = list.find((x) => x.id === id);
+        if (!item) throw new Error('문의를 찾을 수 없습니다.');
+        const now = new Date().toISOString();
+        item.staff_reply = text;
+        item.status = '답변완료';
+        item.replied_at = now;
+        item.handled_at = item.handled_at || now;
+        item.updated_at = now;
+        if (this.session && this.session.id) item.handled_by = this.session.id;
+        if (!store.write(K.inquiries, list)) throw new Error('변경 내용을 저장하지 못했습니다.');
+        return item;
+      }
+      if (!this.isStaff()) throw new Error('직원만 문의에 답변할 수 있습니다.');
+      const { data, error } = await this.client.from('inquiries')
+        .update({ staff_reply: text, status: '답변완료' })
+        .eq('id', id)
+        .select('id,topic,nickname,content,contact_type,contact_value,status,memo,staff_reply,replied_at,created_at,updated_at,handled_at,handled_by')
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+
+    /* 공개 비밀글 목록 — anon도 호출 가능. 응답에는 본문·연락처·답변·해시가 절대 포함되지 않음 */
+    async getPublicInquiries(limit) {
+      const n = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 50);
+      const pick = (x) => ({
+        id: x.id,
+        topic: x.topic,
+        masked_nickname: x.masked_nickname || '익명',
+        status: x.status === '답변완료' ? '답변완료' : '접수',
+        created_at: x.created_at
+      });
+      if (this.mode === 'demo') {
+        const list = store.read(K.inquiries, DEMO.inquiries || []);
+        return list
+          .filter((x) => x && x.pin_hash)
+          .slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+          .slice(0, n)
+          .map((x) => pick({ id: x.id, topic: x.topic, masked_nickname: maskNickname(x.nickname), status: x.status, created_at: x.created_at }));
+      }
+      const { data, error } = await this.client.rpc('get_public_inquiries', { p_limit: n });
+      if (error) throw error;
+      return (Array.isArray(data) ? data : []).map(pick);
+    },
+
+    /* 비밀번호로 문의 열기 — 해시 일치 시에만 content·staff_reply·replied_at 반환 */
+    async unlockInquiry(id, pin) {
+      const p = String(pin || '').trim();
+      if (!IQ_PIN_RE.test(p)) throw new Error('숫자 4자리 비밀번호를 입력해 주세요.');
+      if (this.mode === 'demo') {
+        const list = store.read(K.inquiries, DEMO.inquiries || []);
+        const item = list.find((x) => x.id === id);
+        if (!item || !item.pin_hash) throw new Error('문의를 찾을 수 없습니다.');
+        if (item.pin_locked_until && new Date(item.pin_locked_until).getTime() > Date.now()) {
+          throw new Error('비밀번호를 여러 번 잘못 입력해 잠시 잠겼습니다. 10분 후 다시 시도해 주세요.');
+        }
+        const hash = await sha256Hex(p);
+        if (hash !== item.pin_hash) {
+          item.pin_fail_count = (item.pin_fail_count || 0) + 1;
+          if (item.pin_fail_count >= IQ_PIN_MAX_FAIL) item.pin_locked_until = new Date(Date.now() + IQ_PIN_LOCK_MS).toISOString();
+          item.updated_at = new Date().toISOString();
+          store.write(K.inquiries, list);
+          throw new Error('비밀번호가 일치하지 않습니다.');
+        }
+        if (item.pin_fail_count || item.pin_locked_until) {
+          item.pin_fail_count = 0;
+          item.pin_locked_until = null;
+          store.write(K.inquiries, list);
+        }
+        return {
+          content: item.content || '',
+          staff_reply: item.staff_reply || '',
+          replied_at: item.replied_at || null
+        };
+      }
+      const { data, error } = await this.client.rpc('unlock_inquiry', { p_id: id, p_pin: p });
+      if (error) throw error;
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) throw new Error('비밀번호가 일치하지 않습니다.');
+      return {
+        content: row.content || '',
+        staff_reply: row.staff_reply || '',
+        replied_at: row.replied_at || null
+      };
     },
 
     async deleteInquiry(id) {

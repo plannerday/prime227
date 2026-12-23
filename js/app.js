@@ -78,7 +78,14 @@
     cd: { key: null },  // 상황별 청구 서류 찾기 — 선택한 상황
     inquiries: [],      // 1분 간편 문의함 — 직원 로그인 시에만 로드
     iqFilter: 'all',    // 문의함 필터: all | 접수 | 답변완료
-    iqLoadError: ''
+    iqLoadError: '',
+    iqPublic: [],       // 🔒 최근 상담 문의 내역 — 누구나 보는 마스킹된 목록(id·topic·masked_nickname·status·created_at만)
+    iqPublicError: '',
+    iqPubPinFor: null,  // 비밀번호 입력창이 열린 문의 id
+    iqPubPinErr: '',
+    iqPubOpenId: null,  // 비밀번호로 열람 성공한 문의 id
+    iqPubDetail: null,  // { content, staff_reply, replied_at }
+    iqExOpen: null      // 펼쳐진 [안내 예시] key
   };
 
   /* 도구(섹션)로 전환되는 뷰 목록 */
@@ -250,8 +257,9 @@
   }
 
   async function reloadData() {
-    /* 설정·직원·작성자·게시글(+직원이면 문의함)을 한 번에 요청해서 첫 화면이 느려지지 않게 합니다 */
-    const [settings, banner, all, posts, inquiries] = await Promise.all([
+    /* 설정·직원·작성자·게시글(+직원이면 문의함, 누구나 공개 비밀글 목록)을 한 번에 요청해
+       첫 화면이 느려지지 않게 합니다 */
+    const [settings, banner, all, posts, inquiries, pubInquiries] = await Promise.all([
       DB.getSettings(),
       DB.getStaff(),
       DB.getAuthors(),
@@ -260,13 +268,17 @@
         ? DB.listInquiries()
             .then((rows) => { state.iqLoadError = ''; return rows; })
             .catch((e) => { console.warn('[inquiries] 목록 조회 실패', e); state.iqLoadError = (e && e.message) || '조회 실패'; return []; })
-        : Promise.resolve([])
+        : Promise.resolve([]),
+      DB.getPublicInquiries()
+        .then((rows) => { state.iqPublicError = ''; return rows; })
+        .catch((e) => { console.warn('[inquiries] 공개 목록 조회 실패', e); state.iqPublicError = (e && e.message) || '조회 실패'; return []; })
     ]);
     state.settings = settings;
     state.banner = banner;
     state.all = all;
     state.posts = posts;
     state.inquiries = inquiries;
+    state.iqPublic = pubInquiries;
     renderAll();
     renderTexts();
     renderAuth();
@@ -3006,16 +3018,38 @@
   }
 
   /* =================================================================
-     1분 간편 문의함 — 고객 접수 폼 + 직원 전용 문의함
+     1분 간편 문의함 — 고객 접수 폼 + 직원 전용 문의함 + 🔒 비밀글 게시판
      · 고객(비로그인 포함): 관심 분야·내용·닉네임(선택)·연락처(필수: 카톡 ID/이메일)
-       + 개인정보 수집·이용 동의(필수) → anon INSERT
+       + 조회 비밀번호(숫자 4자리, 필수) + 개인정보 수집·이용 동의(필수)
+       → create_public_inquiry RPC(서버에서 SHA-256 해시 저장) / 데모는 localStorage에 해시 저장
      · 접수 완료 화면: 지점 오픈채팅 링크가 설정돼 있으면 바로가기 버튼 노출
-     · 직원 로그인: 들어온 문의 목록·상태(접수 → 답변완료)
+     · 🔒 최근 상담 문의 내역: 누구나 보는 마스킹된 목록(id·topic·masked_nickname·status·created_at만)
+       · 클릭 → 4자리 비밀번호 → 일치할 때만 본문·답변 표시(연락처·해시는 절대 응답에 없음)
+       · [안내 예시] 2건은 실제 문의·후기가 아님을 표시한 작성 예시
+     · 직원 로그인: 들어온 문의 목록·답변 작성(저장 → 답변완료) · 상태(접수 ↔ 답변완료)
      ================================================================= */
   const IQ_TOPIC_LABEL = {
     kakao: '카톡 ID',
     email: '이메일'
   };
+
+  /* [안내 예시] — 실제 고객 문의·후기가 아닙니다. 작성 방법을 돕기 위한 고정 예시 2건 */
+  const IQ_EXAMPLES = [
+    {
+      key: 'ex-claim',
+      topic: '실비·청구 서류',
+      title: '실비 청구 서류가 궁금할 때',
+      q: '백내장 수술을 받았는데 실손 청구할 때 병원에서 어떤 서류부터 떼야 하나요?',
+      a: '진단서, 진료비 세부내역서(계산서·영수증), 카드전표나 현금영수증을 먼저 챙기시면 됩니다. 보험사 앱 청구 메뉴에서 사진으로 올리면 대부분 접수되고, 가입하신 실손 세대와 특약에 따라 서류가 조금 다를 수 있어요. 청구 전에 가입 보험사 안내를 한 번 확인해 보시고, 궁금한 점은 이 화면의 1분 간편 문의함에 남겨 주세요.'
+    },
+    {
+      key: 'ex-check',
+      topic: '보장 점검',
+      title: '가족 보험 점검이 궁금할 때',
+      q: '가족 보험을 10년째 그대로 두고 있는데, 지금이라도 한 번 점검받아야 할까요?',
+      a: '10년 전에 가입한 보험은 그사이 바뀐 제도나 중복 보장이 섞여 있을 수 있어 한 번 정리해 보시는 게 좋습니다. 가입 보험사와 상품명, 증권 사진만 알려 주시면 겹치는 보장이 있는지, 지금 그대로 두면 무엇을 확인해야 하는지 순서대로 짚어 드립니다. 갈아타기는 서두르지 마시고 기존 계약의 해지·전환 조건을 먼저 확인해 주세요.'
+    }
+  ];
 
   function iqSyncContact() {
     const type = $('#iqContactType').value === 'email' ? 'email' : 'kakao';
@@ -3065,6 +3099,110 @@
     return null;
   }
 
+  /* ---------------- 🔒 최근 상담 문의 내역 (공개 비밀글 게시판) ---------------- */
+  function iqExRow(ex) {
+    const open = state.iqExOpen === ex.key;
+    return `<div class="iq-pub-item ex${open ? ' open' : ''}" data-iq-ex-item="${esc(ex.key)}">
+      <button type="button" class="iq-pub-row" data-iq-ex="${esc(ex.key)}" aria-expanded="${open ? 'true' : 'false'}">
+        <span class="iq-pub-ex-badge">[안내 예시]</span>
+        <span class="iq-pub-lock" aria-hidden="true">🔒</span>
+        <span class="iq-pub-topic">[${esc(ex.topic)}]</span>
+        <span class="iq-pub-nick">${esc(ex.title)}</span>
+        <span class="iq-pub-arrow">${open ? '닫기 ▴' : '보기 ▾'}</span>
+      </button>
+      ${open ? `<div class="iq-pub-panel">
+        <div class="iq-ex-guide">
+          <b>이런 식으로 문의하시면 답변을 받으실 수 있어요</b>
+          <span>[안내 예시] 실제 고객이 남긴 문의나 후기가 아닙니다. 질문과 답변의 형식을 보여 드리기 위한 예시이며, 실제 답변은 가입한 계약과 약관에 따라 달라집니다.</span>
+        </div>
+        <div class="iq-pub-detail">
+          <div class="iq-pub-q"><span class="iq-pub-badge">질문 예시</span><p>${esc(ex.q)}</p></div>
+          <div class="iq-pub-a"><span class="iq-pub-badge ans">답변 예시</span><p>${esc(ex.a)}</p></div>
+        </div>
+      </div>` : ''}
+    </div>`;
+  }
+
+  function iqPubPanelInner(it) {
+    if (state.iqPubOpenId === it.id && state.iqPubDetail) {
+      const d = state.iqPubDetail;
+      const reply = String(d.staff_reply || '').trim();
+      return `<div class="iq-pub-detail">
+          <div class="iq-pub-q">
+            <span class="iq-pub-badge">문의 내용</span>
+            <p>${esc(d.content)}</p>
+          </div>
+          ${reply
+            ? `<div class="iq-pub-a">
+                 <span class="iq-pub-badge ans">설계사 답변</span>
+                 <p>${esc(reply)}</p>
+                 ${d.replied_at ? `<span class="iq-pub-at">답변 ${esc(fmtDateTime(d.replied_at))}</span>` : ''}
+               </div>`
+            : `<p class="iq-pub-wait">아직 답변 전입니다. 접수하신 카톡 ID·이메일로 답변드립니다.</p>`}
+          <p class="iq-pub-locknote">🔒 연락처는 공개 화면에 표시하지 않습니다.</p>
+        </div>`;
+    }
+    return `<form class="iq-unlock" data-iq-pub-form="${esc(it.id)}" novalidate>
+        <label for="iqPubPin">🔒 비밀번호</label>
+        <input class="inp iq-pin-inp" id="iqPubPin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" placeholder="숫자 4자리" aria-label="조회 비밀번호 4자리">
+        <button class="iq-unlock-btn" type="submit">열기</button>
+        <p class="iq-unlock-hint">접수할 때 정한 숫자 4자리 비밀번호를 입력해 주세요. 다섯 번 틀리면 10분 동안 잠깁니다.</p>
+        <p class="iq-pub-err" role="alert"${state.iqPubPinErr ? '' : ' hidden'}>${esc(state.iqPubPinErr || '')}</p>
+      </form>`;
+  }
+
+  function iqPublicRow(it) {
+    const isDone = it.status === '답변완료';
+    const expanded = state.iqPubOpenId === it.id || state.iqPubPinFor === it.id;
+    return `<div class="iq-pub-item${expanded ? ' open' : ''}" data-iq-pub-id="${esc(it.id)}">
+      <button type="button" class="iq-pub-row" data-iq-pub-open="${esc(it.id)}" aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="iqPubPanel-${esc(it.id)}">
+        <span class="iq-pub-lock" aria-hidden="true">🔒</span>
+        <span class="iq-pub-topic">[${esc(it.topic)}]</span>
+        <span class="iq-pub-nick">${esc(it.masked_nickname || '익명')}</span>
+        <span class="iq-pub-dot">·</span>
+        <span class="iq-pub-date">${esc(fmtDate(it.created_at))}</span>
+        <span class="iq-pub-dot">·</span>
+        <span class="iq-pub-status${isDone ? ' done' : ''}">${isDone ? '답변완료' : '접수 대기'}</span>
+        <span class="iq-pub-arrow">${expanded ? '닫기 ▴' : '열기 ▾'}</span>
+      </button>
+      ${expanded ? `<div class="iq-pub-panel" id="iqPubPanel-${esc(it.id)}">${iqPubPanelInner(it)}</div>` : ''}
+    </div>`;
+  }
+
+  function renderPublicBoard() {
+    const box = $('#iqPublicList');
+    if (!box) return;
+    const rows = state.iqPublic || [];
+    const examples = IQ_EXAMPLES.map(iqExRow).join('');
+    const real = rows.map(iqPublicRow).join('');
+    const emptyNote = state.iqPublicError
+      ? `<div class="iq-pub-empty"><b>최근 문의 내역을 불러오지 못했습니다</b>잠시 후 다시 확인해 주세요. 아래 [안내 예시]로 문의 작성 방법은 먼저 보실 수 있습니다.</div>`
+      : `<div class="iq-pub-empty"><b>아직 공개된 문의가 없습니다</b>첫 문의를 남기면 이곳에 마스킹된 목록이 표시됩니다. 아래 [안내 예시]를 눌러 작성 방법을 먼저 확인해 보세요.</div>`;
+    const realBlock = real
+      ? `<div class="iq-pub-group-note" style="margin-top:4px">최근 접수된 문의 <b>${rows.length}건</b> · 최신순</div>${real}`
+      : emptyNote;
+    box.innerHTML = `
+      <div class="iq-pub-group-note">※ <b>[안내 예시]</b>는 실제 고객 문의·후기가 아닌 작성 예시입니다. 실제 문의는 아래에 최신순으로 표시됩니다.</div>
+      ${examples}
+      ${realBlock}`;
+  }
+
+  async function refreshPublicInquiries() {
+    try {
+      state.iqPublic = await DB.getPublicInquiries(20);
+      state.iqPublicError = '';
+    } catch (e) {
+      console.warn('[inquiries] 공개 목록 조회 실패', e);
+      state.iqPublicError = (e && e.message) || '조회 실패';
+      state.iqPublic = [];
+    }
+    state.iqPubPinFor = null;
+    state.iqPubPinErr = '';
+    state.iqPubOpenId = null;
+    state.iqPubDetail = null;
+    renderPublicBoard();
+  }
+
   function renderInbox() {
     const box = $('#iqInbox');
     if (!box) return;
@@ -3091,6 +3229,16 @@
                <button type="button" class="iq-copy" data-iq-copy="${esc(c.value)}">복사</button>`
             : `<span class="none"><b>연락처</b> 남기지 않음 · 고객이 남긴 연락처가 없습니다</span>`}
         </div>
+        <div class="iq-reply-box">
+          <label class="iq-reply-label" for="iqReply-${esc(i.id)}">답변 내용 <span>고객이 비밀번호로 열면 바로 보입니다</span></label>
+          <textarea class="ta" id="iqReply-${esc(i.id)}" data-iq-reply-input="${esc(i.id)}" rows="3" maxlength="1000" placeholder="예) 진단서·진료비 세부내역서·영수증 순서로 챙기시면 됩니다. …">${esc(i.staff_reply || '')}</textarea>
+          <div class="iq-reply-acts">
+            ${isDone && i.staff_reply
+              ? `<span class="iq-reply-saved">✓ 답변 저장됨${i.replied_at ? ' · ' + esc(fmtDateTime(i.replied_at)) : ''}</span>`
+              : `<span class="iq-reply-hint">저장하면 고객이 비밀번호로 열었을 때 바로 보입니다.</span>`}
+            <button type="button" class="iq-act primary" data-iq-reply-save="${esc(i.id)}">답변 저장 · 완료</button>
+          </div>
+        </div>
         <div class="iq-card-foot">
           ${c && c.type === 'email' ? `<a class="iq-copy" href="mailto:${esc(c.value)}">메일 답장 쓰기</a>` : ''}
           ${c && c.type === 'kakao' ? `<span class="iq-note" style="margin:0;flex:1">오픈채팅에서 카톡 ID로 찾아 답변해 주세요.</span>` : ''}
@@ -3106,7 +3254,7 @@
         <div>
           <span class="qc-no">STAFF · 문의함</span>
           <h3>들어온 간편 문의 <span class="cnt2">접수 대기 ${pending} · 답변완료 ${done}</span></h3>
-          <p class="iq-inbox-sub">고객이 남긴 카톡 ID·이메일로 답변한 뒤 <b>답변완료</b>로 바꿔 주세요. 고객 화면의 입력 폼은 로그아웃하면 보입니다.</p>
+          <p class="iq-inbox-sub">카톡 ID·이메일로도 답변하고, <b>답변 내용</b>을 적어 <b>답변 저장 · 완료</b>를 누르면 고객이 비밀번호로 열었을 때 바로 보입니다. 고객 화면의 입력 폼은 로그아웃하면 보입니다.</p>
         </div>
         <div class="iq-inbox-tools">
           ${fbtn('all', '전체', all.length)}
@@ -3120,7 +3268,7 @@
         : list.length
           ? `<div class="iq-list">${cards}</div>`
           : `<div class="iq-empty"><b>${filter === 'all' ? '아직 들어온 간편 문의가 없습니다' : '‘' + esc(filter) + '’ 상태의 문의가 없습니다'}</b>고객이 1분 간편 문의함으로 남긴 문의가 이곳에 표시됩니다.</div>`}
-      <p class="iq-note">※ 답변은 고객이 남긴 카톡 ID 또는 이메일로 보내 주세요. 전화번호는 수집하지 않습니다.</p>`;
+      <p class="iq-note">※ 답변은 고객이 남긴 카톡 ID 또는 이메일로도 보내고, 답변 내용을 저장하면 공개 비밀글에서도 확인됩니다. 전화번호는 수집하지 않습니다.</p>`;
   }
 
   function renderInquiry() {
@@ -3131,6 +3279,7 @@
     formBox.hidden = staff;
     inbox.hidden = !staff;
     if (staff) renderInbox();
+    renderPublicBoard();
   }
 
   function bindInquiry() {
@@ -3140,8 +3289,13 @@
     const count = $('#iqCount');
     const submitBtn = $('#iqSubmit');
     const submitHtml = submitBtn ? submitBtn.innerHTML : '문의 접수하기';
+    const pinInput = $('#iqPin');
 
     content.addEventListener('input', () => { count.textContent = `${content.value.length} / 300`; });
+    if (pinInput) pinInput.addEventListener('input', () => {
+      const digits = pinInput.value.replace(/[^0-9]/g, '').slice(0, 4);
+      if (pinInput.value !== digits) pinInput.value = digits;
+    });
     form.addEventListener('change', (e) => {
       if (e.target && e.target.name === 'iqTopic') {
         $$('#iqTopics .iq-topic').forEach((l) => l.classList.toggle('on', l.contains(e.target) && e.target.checked));
@@ -3160,12 +3314,14 @@
       const nickname = $('#iqNickname').value.trim();
       const ctype = $('#iqContactType').value === 'email' ? 'email' : 'kakao';
       const cval = $('#iqContactValue').value.trim();
+      const pin = pinInput ? pinInput.value.replace(/[^0-9]/g, '') : '';
       const agree = $('#iqAgree');
 
       if (!topic) { fail('관심 분야를 하나 골라 주세요.'); $('#iqTopics').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       if (contentVal.length < 2) { fail('궁금한 내용을 2자 이상 적어 주세요.'); content.focus(); return; }
       if (ctype === 'kakao' && (cval.length < 2 || /\s/.test(cval))) { fail('답변 받을 카톡 ID를 입력해 주세요. (공백 없이 2자 이상)'); $('#iqContactValue').focus(); return; }
       if (ctype === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cval)) { fail('답변 받을 이메일 주소 형식을 확인해 주세요. (예: name@example.com)'); $('#iqContactValue').focus(); return; }
+      if (!/^[0-9]{4}$/.test(pin)) { fail('조회 비밀번호를 숫자 4자리로 입력해 주세요. (예: 1234)'); if (pinInput) pinInput.focus(); return; }
       if (!agree || !agree.checked) { fail('개인정보 수집·이용에 동의해 주셔야 문의를 접수할 수 있습니다.'); if (agree) agree.focus(); return; }
 
       submitBtn.disabled = true; submitBtn.textContent = '접수 중…';
@@ -3173,7 +3329,8 @@
         await DB.createInquiry({
           topic, nickname, content: contentVal,
           contact_type: ctype,
-          contact_value: cval
+          contact_value: cval,
+          pin
         });
         form.reset();
         $$('#iqTopics .iq-topic').forEach((l) => l.classList.remove('on'));
@@ -3182,15 +3339,17 @@
         const chatUrl = iqOpenChatUrl();
         const doneMsg = `답변은 남겨 주신 <b>${IQ_TOPIC_LABEL[ctype]}</b> <b>${esc(cval)}</b>로 드립니다.`
           + (chatUrl ? '<br>기다리지 않고 바로 궁금한 점을 더 물어보시려면 아래 오픈채팅을 눌러 주세요.' : '');
-        $('#iqDoneMsg').innerHTML = `‘${esc(topic)}’ 문의를 남겨 주셨습니다.<br>${doneMsg}`;
+        $('#iqDoneMsg').innerHTML = `‘${esc(topic)}’ 문의를 남겨 주셨습니다.<br>${doneMsg}`
+          + '<br>접수할 때 정한 <b>숫자 4자리 비밀번호</b>로 아래 <b>「🔒 최근 상담 문의 내역」</b>에서 내 문의와 답변을 다시 확인할 수 있습니다.';
         iqSyncDoneChat();
         form.hidden = true;
         $('#iqDone').hidden = false;
         toast('문의가 접수되었습니다.', 'ok');
-        if (DB.isStaff()) await reloadData();
+        if (DB.isStaff()) await reloadData(); else await refreshPublicInquiries();
       } catch (ex2) {
         console.error('[inquiry] 접수 실패', ex2);
-        const msg = (ex2 && ex2.code === 'PGRST205')
+        const code = ex2 && ex2.code;
+        const msg = (code === 'PGRST205' || code === 'PGRST202' || code === '42883')
           ? '문의 접수 저장소가 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.'
           : '문의를 접수하지 못했습니다. 잠시 후 다시 시도해 주세요.';
         fail(msg);
@@ -3206,6 +3365,7 @@
       content.focus();
     });
 
+    /* ---------------- 직원 문의함 ---------------- */
     const inbox = $('#iqInbox');
     inbox.addEventListener('click', async (e) => {
       const f = e.target.closest('[data-iq-filter]');
@@ -3220,6 +3380,41 @@
       if (cp) {
         const ok = await copyText(cp.dataset.iqCopy);
         toast(ok ? '연락처를 복사했습니다.' : '복사하지 못했습니다. 길게 눌러 복사해 주세요.', ok ? 'ok' : 'err');
+        return;
+      }
+      const sv = e.target.closest('[data-iq-reply-save]');
+      if (sv) {
+        const card = sv.closest('[data-iq-id]');
+        if (!card) return;
+        const id = card.dataset.iqId;
+        const ta = card.querySelector('[data-iq-reply-input]');
+        const text = ta ? ta.value.trim() : '';
+        if (text.length < 2) {
+          toast('답변 내용을 2자 이상 적어 주세요.', 'err');
+          if (ta) ta.focus();
+          return;
+        }
+        sv.disabled = true; sv.textContent = '저장 중…';
+        try {
+          const saved = await DB.replyInquiry(id, text);
+          const nowIso = new Date().toISOString();
+          const item = state.inquiries.find((x) => x.id === id);
+          if (item) {
+            item.staff_reply = text;
+            item.status = '답변완료';
+            item.replied_at = (saved && saved.replied_at) || nowIso;
+            item.handled_at = (saved && saved.handled_at) || item.handled_at || item.replied_at;
+            item.updated_at = (saved && saved.updated_at) || nowIso;
+          }
+          renderInquiry();
+          renderAuth();
+          await refreshPublicInquiries();
+          toast('답변을 저장하고 답변완료로 바꿨습니다.', 'ok');
+        } catch (ex4) {
+          console.error('[inquiry] 답변 저장 실패', ex4);
+          toast('답변을 저장하지 못했습니다. ' + ((ex4 && ex4.message) || ''), 'err');
+          renderInbox();
+        }
         return;
       }
       const st = e.target.closest('[data-iq-status]');
@@ -3239,6 +3434,7 @@
           }
           renderInquiry();
           renderAuth();
+          await refreshPublicInquiries();
           toast(next === '답변완료' ? '문의를 답변완료로 바꿨습니다.' : '문의를 접수 상태로 되돌렸습니다.', 'ok');
         } catch (ex3) {
           console.error('[inquiry] 상태 변경 실패', ex3);
@@ -3247,6 +3443,83 @@
         }
       }
     });
+
+    /* ---------------- 🔒 최근 상담 문의 내역 (비밀글 게시판) ---------------- */
+    const pubBoard = $('#iqPublicBoard');
+    if (pubBoard) {
+      const focusPin = () => {
+        const inp = $('#iqPublicBoard .iq-pin-inp');
+        if (inp) inp.focus();
+      };
+      pubBoard.addEventListener('click', (e) => {
+        const ex = e.target.closest('[data-iq-ex]');
+        if (ex) {
+          const key = ex.dataset.iqEx;
+          state.iqExOpen = state.iqExOpen === key ? null : key;
+          renderPublicBoard();
+          return;
+        }
+        const opener = e.target.closest('[data-iq-pub-open]');
+        if (opener) {
+          const id = opener.dataset.iqPubOpen;
+          if (state.iqPubOpenId === id) {
+            state.iqPubOpenId = null; state.iqPubDetail = null;
+            state.iqPubPinFor = null; state.iqPubPinErr = '';
+          } else if (state.iqPubPinFor === id) {
+            state.iqPubPinFor = null; state.iqPubPinErr = '';
+          } else {
+            state.iqPubOpenId = null; state.iqPubDetail = null;
+            state.iqPubPinFor = id; state.iqPubPinErr = '';
+          }
+          renderPublicBoard();
+          focusPin();
+        }
+      });
+      pubBoard.addEventListener('input', (e) => {
+        const inp = e.target.closest('.iq-pin-inp');
+        if (!inp) return;
+        const digits = inp.value.replace(/[^0-9]/g, '').slice(0, 4);
+        if (inp.value !== digits) inp.value = digits;
+      });
+      pubBoard.addEventListener('submit', async (e) => {
+        const f = e.target.closest('[data-iq-pub-form]');
+        if (!f) return;
+        e.preventDefault();
+        const id = f.dataset.iqPubForm;
+        const inp = f.querySelector('.iq-pin-inp');
+        const pin = (inp ? inp.value : '').replace(/[^0-9]/g, '');
+        if (!/^[0-9]{4}$/.test(pin)) {
+          state.iqPubPinFor = id;
+          state.iqPubPinErr = '숫자 4자리 비밀번호를 입력해 주세요.';
+          renderPublicBoard();
+          focusPin();
+          return;
+        }
+        const btn = f.querySelector('.iq-unlock-btn');
+        if (btn) { btn.disabled = true; btn.textContent = '확인 중…'; }
+        try {
+          const detail = await DB.unlockInquiry(id, pin);
+          state.iqPubPinFor = null;
+          state.iqPubPinErr = '';
+          state.iqPubOpenId = id;
+          state.iqPubDetail = detail;
+          renderPublicBoard();
+          const panel = $('#iqPublicBoard .iq-pub-item.open .iq-pub-panel');
+          if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        } catch (ex5) {
+          const code = ex5 && ex5.code;
+          const msgRaw = String((ex5 && ex5.message) || '');
+          const missing = code === 'PGRST202' || code === 'PGRST205' || code === '42883'
+            || /could not find the function|does not exist/i.test(msgRaw);
+          state.iqPubPinFor = id;
+          state.iqPubPinErr = missing
+            ? '비밀번호 확인 기능이 아직 준비되지 않았습니다. 잠시 후 다시 시도해 주세요.'
+            : (/비밀번호/.test(msgRaw) ? msgRaw : '비밀번호가 일치하지 않습니다. 다시 확인해 주세요.');
+          renderPublicBoard();
+          focusPin();
+        }
+      });
+    }
 
     iqSyncContact();
     renderInquiry();

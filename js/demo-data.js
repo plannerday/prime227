@@ -374,7 +374,9 @@ window.DEMO_DATA = {
   ],
 
   /* ---------- 1분 간편 문의함 (데모 모드 기본값) ----------
-     로그인한 직원의 '문의함'에서 목록·상태(접수 → 답변완료)를 바로 볼 수 있습니다. */
+     로그인한 직원의 '문의함'에서 목록·상태(접수 → 답변완료)를 바로 볼 수 있고,
+     아래 공개 비밀글 게시판에서는 마스킹된 목록만 보입니다.
+     데모 비밀번호: inq-demo-1 = 1234 / inq-demo-2 = 5678 (SHA-256 해시만 보관) */
   inquiries: [
     {
       id: 'inq-demo-1',
@@ -385,6 +387,11 @@ window.DEMO_DATA = {
       contact_value: 'kakao_demo01',
       status: '접수',
       memo: '',
+      pin_hash: '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4',
+      staff_reply: '',
+      replied_at: null,
+      pin_fail_count: 0,
+      pin_locked_until: null,
       created_at: '2026-12-20T09:10:00+09:00',
       updated_at: '2026-12-20T09:10:00+09:00',
       handled_at: null,
@@ -399,6 +406,11 @@ window.DEMO_DATA = {
       contact_value: 'demo@example.com',
       status: '답변완료',
       memo: '',
+      pin_hash: 'f8638b979b2f4f793ddb6dbd197e0ee25a7a6ea32b0ae22f5e3c5d119d839e75',
+      staff_reply: '2013년 3월 이전에 가입한 재가입 없는 1·2세대 실손이면 2027년 5월 22일까지 전환 신청 시 3년간 보험료 50% 할인을 받을 수 있습니다. 내 보험이 대상인지 보험사 앱이나 내보험찾아줌에서 먼저 확인해 보시고, 도수치료·비급여 이용이 많다면 5세대 자기부담이 커질 수 있으니 보장과 보험료를 비교한 뒤 결정하시는 걸 권해 드립니다.',
+      replied_at: '2026-12-19T15:01:00+09:00',
+      pin_fail_count: 0,
+      pin_locked_until: null,
       created_at: '2026-12-19T14:22:00+09:00',
       updated_at: '2026-12-19T15:01:00+09:00',
       handled_at: '2026-12-19T15:01:00+09:00',
