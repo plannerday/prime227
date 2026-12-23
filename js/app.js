@@ -442,12 +442,15 @@
     });
     // 설계사 카드 클릭 → 프로필
     $('#staffCards').addEventListener('click', (e) => {
+      const ask = e.target.closest('[data-ask-staff]');
+      if (ask) { e.stopPropagation(); openStaffInquiry(ask.dataset.askStaff); return; }
       if (e.target.closest('a,button')) return;
       const card = e.target.closest('[data-card-id]');
       if (card) openProfile(card.dataset.cardId);
     });
     $('#staffCards').addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (e.target.closest('a,button')) return;
       const card = e.target.closest('[data-card-id]');
       if (card) { e.preventDefault(); openProfile(card.dataset.cardId); }
     });
@@ -536,7 +539,8 @@
   }
 
   function syncNav() {
-    $$('.nav button').forEach((b) => {
+    let hiddenActive = false;
+    $$('.nav button[data-nav]').forEach((b) => {
       const k = b.dataset.nav;
       let active;
       if (k === 'home') active = state.view === 'home';
@@ -544,7 +548,24 @@
       else if (TOOL_VIEWS.indexOf(k) >= 0) active = state.view === k;
       else active = state.view === 'board' && ((k === state.category) || (k === 'all' && state.category === 'all'));
       b.classList.toggle('on', active);
+      if (active && !b.classList.contains('nav-core')) hiddenActive = true;
     });
+    const more = $('#navMore');
+    if (more) {
+      more.classList.toggle('has-on', hiddenActive);
+      if (!hiddenActive) more.removeAttribute('aria-label');
+      else more.setAttribute('aria-label', '전체 메뉴 (펼쳐진 메뉴 중 현재 화면이 있습니다)');
+    }
+  }
+
+  /* 모바일 ≤760px: `☰ 전체 메뉴` 펼치기·접기 (나머지 8개 메뉴를 2열 그리드로 펼칩니다) */
+  function setNavMenu(open) {
+    const nav = document.querySelector('.nav');
+    const btn = $('#navMore');
+    if (!nav || !btn) return;
+    const on = !!open;
+    nav.classList.toggle('open', on);
+    btn.setAttribute('aria-expanded', on ? 'true' : 'false');
   }
 
   function renderFilter() {
@@ -624,6 +645,7 @@
         </div>
         <div class="sp">${esc(s.specialty || '')}</div>
         <div class="btns">${contactBtns(s)}</div>
+        <button type="button" class="cb-ask" data-ask-staff="${esc(s.id)}" aria-label="${esc(s.name)} 설계사에게 1분 간편 문의 남기기">💬 이 설계사에게 문의</button>
       </article>`;
     }).join('');
   }
@@ -2573,6 +2595,8 @@
         '본 사이트는 보험 관련 정보 제공을 목적으로 운영되며, 특정 상품의 모집·권유·광고가 아닙니다.',
         '게시된 보상 사례와 청구 서류는 개별 계약 약관과 사고 내용에 따라 결과가 달라질 수 있습니다. 게시된 내용은 일반적인 정보이며, 개별 계약의 지급 여부를 보장하지 않습니다.',
         '상담 연결은 보험설계사와의 개별 상담으로 이루어지며, 계약 체결 여부는 고객 본인의 판단에 따릅니다.',
+        '보험계약자가 기존 보험계약을 해지하고 새로운 보험계약을 체결하는 과정에서 보험료 인상, 보장 내용 변경, 면책·감액기간 재적용 등 불이익이 발생할 수 있습니다.',
+        '계약 체결 전 상품설명서 및 약관을 반드시 확인하시기 바랍니다.',
         '보험모집 종사자의 소속·명칭과 모집 질서 준수 사항은 관련 법령 및 GA 내부 기준을 따릅니다.',
         '게시글과 자료의 무단 복제·배포를 금합니다.'
       ]];
@@ -3072,6 +3096,91 @@
     }
   }
 
+  /* ---------------- 담당 설계사 지정 (2026-12-23) --------------
+     · 추가 DB 컬럼 없이 기존 스키마와 호환: 저장되는 content 맨 앞에
+       `[지정: 이름 직책]\n` 태그를 붙이고, 직원 문의함·비밀번호 열람 화면에서 파싱해 보여줍니다.
+     · 공개 비밀글 목록에는 본문이 노출되지 않으므로 기존 표시(🔒 [분야] 닉네임 · 날짜 · 상태) 그대로입니다. */
+  const IQ_ASSIGN_RE = /^\s*\[지정:\s*([^\]\n]{1,60})\]\s*\n?/;
+  const IQ_CONTENT_MAX = 500;
+
+  function iqStaffList() {
+    return (state.banner || []).filter((s) => s && s.role !== 'admin');
+  }
+
+  function iqStaffTitle(s) {
+    const raw = String((s && (s.title || (DB && DB.roleLabel ? DB.roleLabel(s.role) : ''))) || '');
+    return raw.split('·')[0].trim();
+  }
+
+  function iqStaffLabel(s) {
+    return (String(s.name || '').trim() + ' ' + iqStaffTitle(s)).trim();
+  }
+
+  function iqParseContent(raw) {
+    const s = String(raw || '');
+    const m = s.match(IQ_ASSIGN_RE);
+    if (!m) return { staff: '', body: s };
+    return { staff: m[1].trim(), body: s.slice(m[0].length) };
+  }
+
+  function renderIqStaffOptions() {
+    const sel = $('#iqStaff');
+    if (!sel) return;
+    const cur = sel.value;
+    const list = iqStaffList();
+    sel.innerHTML = '<option value="">지점 공통 · 빠른 배정</option>'
+      + list.map((s) => `<option value="${esc(s.id)}">${esc(iqStaffLabel(s))}</option>`).join('');
+    sel.value = list.some((s) => s.id === cur) ? cur : '';
+    iqSyncStaffPick();
+  }
+
+  function iqSyncStaffPick() {
+    const sel = $('#iqStaff');
+    const block = $('#iqStaffBlock');
+    const pick = $('#iqStaffPick');
+    const help = $('#iqStaffHelp');
+    if (!sel) return;
+    const s = iqStaffList().find((x) => x.id === sel.value);
+    if (block) block.classList.toggle('picked', !!s);
+    if (pick) pick.hidden = !s;
+    if (help) {
+      help.innerHTML = s
+        ? `💬 <b>${esc(iqStaffLabel(s))}</b> 담당으로 접수됩니다. 답변은 남겨 주신 연락처로 드립니다.`
+        : '<b>지점 공통 · 빠른 배정</b>은 접수 순서대로 담당 설계사를 정합니다. 특정 설계사에게 묻고 싶으면 위에서 고르세요.';
+    }
+  }
+
+  /* 설계사 카드의 `💬 이 설계사에게 문의` → 간편 문의 탭으로 이동·해당 설계사 자동 선택·내용 칸 포커스 */
+  function openStaffInquiry(staffId) {
+    const staff = iqStaffList().find((s) => s.id === staffId) || (state.banner || []).find((s) => s.id === staffId);
+    showView('inquiry');
+    renderInquiry();
+    if (!staff) return;
+    if (DB.isStaff()) {
+      toast('지금은 직원 계정으로 로그인되어 문의함이 열려 있습니다. 고객 화면에서 문의를 남길 수 있습니다.');
+      return;
+    }
+    const form = $('#iqForm');
+    const done = $('#iqDone');
+    if (form && form.hidden) {
+      if (done) done.hidden = true;
+      form.hidden = false;
+    }
+    const sel = $('#iqStaff');
+    if (sel) {
+      if (![...sel.options].some((o) => o.value === staffId)) renderIqStaffOptions();
+      sel.value = staffId;
+      iqSyncStaffPick();
+    }
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const ta = $('#iqContent');
+    requestAnimationFrame(() => {
+      const box = $('#iqFormBox');
+      if (box) box.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+      if (ta) setTimeout(() => ta.focus({ preventScroll: true }), reduce ? 60 : 380);
+    });
+  }
+
   /* 접수 완료 화면의 '오픈채팅으로 바로 문의하기' 링크:
      지점 설정(state.settings.open_chat_url) → 지사장(대표) 오픈채팅 순으로 찾고,
      자리표시(0이 5자리 이상·빈 값·…)는 링크로 쓰지 않습니다. */
@@ -3134,10 +3243,14 @@
     if (state.iqPubOpenId === it.id && state.iqPubDetail) {
       const d = state.iqPubDetail;
       const reply = String(d.staff_reply || '').trim();
+      const parsed = iqParseContent(d.content || '');
       return `<div class="iq-pub-detail">
           <div class="iq-pub-q">
-            <span class="iq-pub-badge">문의 내용</span>
-            <p>${esc(d.content)}</p>
+            <div class="iq-pub-qhead">
+              <span class="iq-pub-badge">문의 내용</span>
+              ${parsed.staff ? `<span class="iq-pub-assign">💬 담당 지정: ${esc(parsed.staff)}</span>` : ''}
+            </div>
+            <p>${esc(parsed.body)}</p>
           </div>
           ${reply
             ? `<div class="iq-pub-a">
@@ -3343,14 +3456,16 @@
     const cards = list.map((i) => {
       const c = iqContactOf(i);
       const isDone = i.status === '답변완료';
-      return `<article class="iq-card${isDone ? ' done' : ''}" data-iq-id="${esc(i.id)}">
+      const parsed = iqParseContent(i.content || '');
+      return `<article class="iq-card${isDone ? ' done' : ''}${parsed.staff ? ' assigned' : ''}" data-iq-id="${esc(i.id)}">
+        ${parsed.staff ? `<div class="iq-assign-row"><span class="iq-assign-badge">💬 담당 지정: ${esc(parsed.staff)}</span></div>` : ''}
         <div class="iq-card-top">
           <span class="iq-status${isDone ? ' done' : ''}">${esc(i.status)}</span>
           <span class="iq-topic-chip">${esc(i.topic)}</span>
           <span class="iq-who">${esc(i.nickname || '닉네임 없음')}</span>
           <span class="iq-time">문의 ${esc(fmtDateTime(i.created_at))}${isDone && i.handled_at ? ` · 처리 ${esc(fmtDateTime(i.handled_at))}` : ''}</span>
         </div>
-        <p class="iq-body">${esc(i.content)}</p>
+        <p class="iq-body">${esc(parsed.body)}</p>
         <div class="iq-meta">
           ${c
             ? `<span><b>${esc(c.label)}</b> <span class="iq-contact-val">${esc(c.value)}</span></span>
@@ -3406,6 +3521,7 @@
     const staff = DB.isStaff();
     formBox.hidden = staff;
     inbox.hidden = !staff;
+    renderIqStaffOptions();
     if (staff) renderInbox();
     renderPublicBoard();
     renderHomeInquiries();
@@ -3429,6 +3545,7 @@
       if (e.target && e.target.name === 'iqTopic') {
         $$('#iqTopics .iq-topic').forEach((l) => l.classList.toggle('on', l.contains(e.target) && e.target.checked));
       }
+      if (e.target && e.target.id === 'iqStaff') iqSyncStaffPick();
     });
     $('#iqContactType').addEventListener('change', iqSyncContact);
 
@@ -3445,6 +3562,8 @@
       const cval = $('#iqContactValue').value.trim();
       const pin = pinInput ? pinInput.value.replace(/[^0-9]/g, '') : '';
       const agree = $('#iqAgree');
+      const staffSel = $('#iqStaff');
+      const pickedStaff = staffSel ? iqStaffList().find((x) => x.id === staffSel.value) : null;
 
       if (!topic) { fail('관심 분야를 하나 골라 주세요.'); $('#iqTopics').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
       if (contentVal.length < 2) { fail('궁금한 내용을 2자 이상 적어 주세요.'); content.focus(); return; }
@@ -3453,10 +3572,16 @@
       if (!/^[0-9]{4}$/.test(pin)) { fail('조회 비밀번호를 숫자 4자리로 입력해 주세요. (예: 1234)'); if (pinInput) pinInput.focus(); return; }
       if (!agree || !agree.checked) { fail('개인정보 수집·이용에 동의해 주셔야 문의를 접수할 수 있습니다.'); if (agree) agree.focus(); return; }
 
+      /* 담당 설계사를 골랐으면 본문 맨 앞에 `[지정: 이름 직책]` 태그를 붙여 저장합니다.
+         추가 컬럼 없이 기존 create_public_inquiry(p_content 500자 제한) 그대로 씁니다. */
+      const staffLabel = pickedStaff ? iqStaffLabel(pickedStaff) : '';
+      const prefix = staffLabel ? `[지정: ${staffLabel}]\n` : '';
+      const storedContent = (prefix + contentVal).slice(0, IQ_CONTENT_MAX);
+
       submitBtn.disabled = true; submitBtn.textContent = '접수 중…';
       try {
         await DB.createInquiry({
-          topic, nickname, content: contentVal,
+          topic, nickname, content: storedContent,
           contact_type: ctype,
           contact_value: cval,
           pin
@@ -3465,10 +3590,14 @@
         $$('#iqTopics .iq-topic').forEach((l) => l.classList.remove('on'));
         count.textContent = '0 / 300';
         iqSyncContact();
+        iqSyncStaffPick();
         const chatUrl = iqOpenChatUrl();
         const doneMsg = `답변은 남겨 주신 <b>${IQ_TOPIC_LABEL[ctype]}</b> <b>${esc(cval)}</b>로 드립니다.`
           + (chatUrl ? '<br>기다리지 않고 바로 궁금한 점을 더 물어보시려면 아래 오픈채팅을 눌러 주세요.' : '');
-        $('#iqDoneMsg').innerHTML = `‘${esc(topic)}’ 문의를 남겨 주셨습니다.<br>${doneMsg}`
+        const whoTxt = staffLabel
+          ? `‘${esc(topic)}’ 문의를 <b>${esc(staffLabel)}</b>에게 남겨 주셨습니다.`
+          : `‘${esc(topic)}’ 문의를 남겨 주셨습니다.`;
+        $('#iqDoneMsg').innerHTML = whoTxt + `<br>${doneMsg}`
           + '<br>접수할 때 정한 <b>숫자 4자리 비밀번호</b>로 아래 <b>「🔒 최근 상담 문의 내역」</b>에서 내 문의와 답변을 다시 확인할 수 있습니다.';
         iqSyncDoneChat();
         form.hidden = true;
@@ -3491,6 +3620,7 @@
       $('#iqDone').hidden = true;
       form.hidden = false;
       if (DB.isStaff()) { renderInquiry(); return; }
+      iqSyncStaffPick();
       content.focus();
     });
 
@@ -3667,7 +3797,7 @@
      (Supabase 연결이 느린 환경에서도 메뉴가 죽어 있지 않도록)
      ================================================================= */
   function bindShell() {
-    $$('.nav button').forEach((b) => {
+    $$('.nav button[data-nav]').forEach((b) => {
       b.addEventListener('click', () => {
         const key = b.dataset.nav;
         if (key === 'home') { showView('home'); return; }
@@ -3681,6 +3811,25 @@
         showView('board');
         renderAll();
       });
+    });
+    /* `☰ 전체 메뉴` 토글 · 메뉴를 고르면 자동으로 접기 · 바깥 클릭/Esc로 닫기 */
+    const navEl = document.querySelector('.nav');
+    if (navEl) {
+      navEl.addEventListener('click', (e) => {
+        if (e.target.closest('#navMore')) { setNavMenu(!navEl.classList.contains('open')); return; }
+        if (e.target.closest('button[data-nav]')) setNavMenu(false);
+      });
+    }
+    document.addEventListener('click', (e) => {
+      if (!navEl || !navEl.classList.contains('open')) return;
+      if (!e.target.closest('.nav')) setNavMenu(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (!navEl || !navEl.classList.contains('open')) return;
+      setNavMenu(false);
+      const btn = $('#navMore');
+      if (btn) btn.focus();
     });
     /* 로고를 누르면 메인(홈) 화면으로 */
     const brand = document.querySelector('.brand');

@@ -153,6 +153,7 @@ img{max-width:100%;display:block;}
    ===================================================================== */
 .prof{padding-top:22px;}
 .cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:20px;}
+#staffCards{scroll-behavior:smooth;}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:var(--r);padding:14px 13px 12px;position:relative;
   display:flex;flex-direction:column;}
 .card .top{display:flex;align-items:center;gap:9px;}
@@ -831,10 +832,7 @@ img{max-width:100%;display:block;}
   .staff-edit .g2{grid-template-columns:1fr;}
 }
 @media (max-width:640px){
-  .cards{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:10px;margin-inline:-18px;padding:6px 18px 12px;
-    scrollbar-width:none;}
-  .cards::-webkit-scrollbar{display:none;}
-  .card{flex:0 0 76%;scroll-snap-align:start;padding:13px 12px 11px;}
+  .card{padding:13px 12px 11px;}
   .card .btns{grid-template-columns:1.2fr 1fr 1fr;}
   .card .cb{font-size:11.5px;}
   .row{padding:10px 12px;gap:10px;flex-wrap:wrap;}
@@ -1531,4 +1529,168 @@ body[data-view="board"] .board{padding-top:26px;}
   body[data-view="home"] main>*{order:3;}
   body[data-view="home"] main>.hq{order:1;padding:12px 0 14px;}
   body[data-view="home"] main>.hero{order:2;}
+}
+
+/* ======================================================================
+   2026-12-23 ① 설계사 지정 문의 — 카드 버튼 · 폼 담당 설계사 선택 · 문의함 뱃지
+   ② 푸터 금소법·준법감시 필수 고지
+   ====================================================================== */
+.card .cb-ask{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;height:32px;margin-top:6px;
+  border:1px solid #D9C79D;border-radius:3px;background:#FBF6EA;color:#6E5B36;font-size:11.5px;font-weight:700;
+  letter-spacing:-.3px;transition:.14s;white-space:nowrap;}
+.card .cb-ask:hover{background:#F4EAD3;border-color:var(--gold);color:var(--navy);}
+.card .cb-ask:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+.card.lead .cb-ask{background:rgba(194,164,105,.14);border-color:rgba(194,164,105,.5);color:#EBD9B5;}
+.card.lead .cb-ask:hover{background:rgba(194,164,105,.26);border-color:#D3B781;color:#FBF6EA;}
+
+.iq-staff{padding:10px 12px 11px;border:1px solid var(--line);border-radius:4px;background:#FDFBF4;transition:.14s;}
+.iq-staff .sel{font-size:13.5px;background-color:#fff;padding:9px 12px;}
+.iq-staff .iq-help{margin-top:5px;}
+.iq-staff .iq-help b{color:var(--navy);font-weight:600;}
+.iq-staff.picked{border-color:var(--gold);background:#FBF6EA;box-shadow:0 3px 10px rgba(194,164,105,.14);}
+.iq-label .iq-opt-pick{background:#EFE0BE;color:#6E5320;}
+.iq-label .iq-opt-pick[hidden]{display:none;}
+
+.iq-card.assigned{border-left:3px solid var(--gold);}
+.iq-assign-row{display:flex;margin-bottom:7px;}
+.iq-assign-badge{display:inline-flex;align-items:center;gap:4px;max-width:100%;padding:3px 10px;border-radius:11px;
+  background:linear-gradient(180deg,#14314B,#0B2035);color:#F3E3C0;font-size:12px;font-weight:700;letter-spacing:-.1px;
+  line-height:1.45;word-break:break-word;box-shadow:0 2px 6px rgba(11,32,53,.16);}
+
+.iq-pub-qhead{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.iq-pub-assign{display:inline-block;padding:2px 8px;border-radius:9px;border:1px solid #C9B182;background:#0F2740;
+  color:#F1DFAF;font-size:10.5px;font-weight:700;letter-spacing:-.05px;line-height:1.5;word-break:break-word;}
+
+.ft-law{margin-top:10px;padding:10px 13px 11px;border:1px solid rgba(194,164,105,.34);border-left:3px solid #C2A469;
+  border-radius:3px;background:rgba(255,255,255,.035);}
+.ft-law-t{display:block;font-size:12.5px;font-weight:700;color:#E6D3AA;letter-spacing:-.05px;}
+.ft-law ul{list-style:none;margin:5px 0 0;padding:0;display:flex;flex-direction:column;gap:3px;}
+.ft-law li{position:relative;padding-left:10px;font-size:12px;line-height:1.7;color:#B7C6D4;letter-spacing:-.05px;
+  word-break:keep-all;overflow-wrap:anywhere;text-align:left;}
+.ft-law li:before{content:'';position:absolute;left:0;top:8px;width:3px;height:3px;border-radius:50%;background:#C2A469;}
+
+@media (max-width:980px){
+  .card .cb-ask{font-size:11px;letter-spacing:-.4px;}
+}
+@media (max-width:760px){
+  .ft-law{padding:10px 11px 11px;}
+  .ft-law li{font-size:11.5px;line-height:1.68;}
+}
+
+/* ----------------------------------------------------------------------
+   2026-12-23 모바일 설계사 카드 — 가로 스와이프 캐러셀 (≤760px)
+   · 페이지 전체 가로 넘침 없이 #staffCards 컨테이너 안에서만 스크롤됩니다.
+   · 카드 폭 82% → 다음 카드가 오른쪽에 살짝 보여 스와이프가 직관적입니다.
+   · 761px 이상은 기존 그리드(5열 → 3열 → 2열) 그대로입니다.
+   ---------------------------------------------------------------------- */
+@media (max-width:760px){
+  #staffCards.cards{
+    display:flex;
+    flex-wrap:nowrap;
+    grid-template-columns:none;
+    overflow-x:auto;
+    overflow-y:hidden;
+    scroll-snap-type:x mandatory;
+    scroll-padding-inline:18px;
+    -webkit-overflow-scrolling:touch;
+    overscroll-behavior-x:contain;
+    touch-action:pan-x pan-y;
+    gap:12px;
+    margin-inline:-18px;
+    padding:8px 18px 14px;
+    scrollbar-width:none;
+    -ms-overflow-style:none;
+  }
+  #staffCards.cards::-webkit-scrollbar{display:none;width:0;height:0;}
+  #staffCards.cards > .card{
+    flex:0 0 82%;
+    width:82%;
+    min-width:0;
+    scroll-snap-align:start;
+    scroll-snap-stop:always;
+  }
+}
+
+/* ----------------------------------------------------------------------
+   2026-12-23 모바일(≤760px) 상단 메뉴 — 핵심 4개 + `☰ 전체 메뉴` 토글
+   · 첫 줄: 홈 · 1분 간편 문의 · 내 보험 셀프 점검 · 지점 소개 + ☰ 전체 메뉴
+   · 토글을 누르면 나머지 8개 메뉴가 2열 그리드로 스르르 펼쳐지고,
+     메뉴를 하나 고르면 자동으로 접힙니다.
+   · 761px 이상은 기존처럼 12개 메뉴가 모두 보입니다(순서도 기존 그대로).
+   ---------------------------------------------------------------------- */
+.nav-more{display:none;}
+.nav-all{display:contents;}
+@media (min-width:761px){
+  .nav button[data-nav]{order:var(--nav-order,0);}
+}
+@media (max-width:760px){
+  #mainNav.nav{
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr)) auto;
+    align-items:stretch;
+    gap:6px;
+    width:100%;
+    min-width:0;
+    margin-left:0;
+    padding:8px 0 4px;
+    flex-wrap:nowrap;
+    overflow:visible;
+    border-top:1px solid var(--line2);
+  }
+  #mainNav > button[data-nav]{
+    order:0;
+    display:flex;align-items:center;justify-content:center;
+    height:auto;min-height:40px;min-width:0;
+    padding:6px 3px;
+    font-size:12px;font-weight:600;line-height:1.3;letter-spacing:-.35px;
+    white-space:normal;word-break:keep-all;text-align:center;
+    color:var(--body);
+    background:#fff;border:1px solid #DDD2BC;border-radius:4px;
+  }
+  #mainNav > button[data-nav] i{display:none;}
+  #mainNav > button[data-nav]:hover{color:var(--navy);border-color:var(--gold);}
+  #mainNav > button[data-nav].on{background:var(--navy);border-color:var(--navy);color:#F6EAD0;font-weight:700;}
+  #mainNav > button[data-nav].on:hover{color:#F6EAD0;}
+  #mainNav > button[data-nav].on:after{display:none;}
+  #mainNav .nav-more{
+    order:0;
+    display:inline-flex;align-items:center;justify-content:center;gap:3px;
+    height:auto;min-height:40px;padding:6px 9px;
+    border:1px solid var(--gold);border-radius:4px;background:#FBF4E4;
+    font-size:12px;font-weight:700;color:var(--navy);letter-spacing:-.3px;white-space:nowrap;
+  }
+  #mainNav .nav-more:hover{background:#F6EBD3;}
+  #mainNav .nav-more-ic{font-size:13px;line-height:1;}
+  #mainNav .nav-more.has-on{box-shadow:inset 0 0 0 1px var(--gold);background:#F7ECD4;}
+  #mainNav.open .nav-more{background:var(--navy);border-color:var(--navy);color:#F6EAD0;}
+  #mainNav .nav-all{display:none;}
+  #mainNav.open .nav-all{
+    grid-column:1/-1;
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+    margin-top:2px;padding-top:8px;
+    border-top:1px dashed var(--line2);
+    animation:navOpen .22s ease both;
+  }
+  #mainNav.open .nav-all button[data-nav]{
+    order:0;
+    display:flex;align-items:center;justify-content:flex-start;gap:5px;
+    height:auto;min-height:42px;min-width:0;padding:8px 10px;
+    font-size:12.5px;font-weight:600;line-height:1.35;letter-spacing:-.3px;
+    white-space:normal;word-break:keep-all;text-align:left;
+    color:var(--navy);background:#fff;border:1px solid #DDD2BC;border-radius:4px;
+  }
+  #mainNav.open .nav-all button[data-nav]:hover{border-color:var(--gold);background:#FBF6EA;}
+  #mainNav.open .nav-all button[data-nav] i{
+    display:inline-flex;align-items:center;justify-content:center;flex:none;
+    font-style:normal;font-size:10px;font-weight:700;letter-spacing:.2px;line-height:1;
+    padding:2px 5px;border-radius:7px;color:#20180A;
+    background:linear-gradient(180deg,#E3CDA1,#C2A469);
+  }
+  #mainNav.open .nav-all button[data-nav].on{background:var(--navy);border-color:var(--navy);color:#F6EAD0;}
+  #mainNav.open .nav-all button[data-nav].on:after{display:none;}
+  #mainNav.open .nav-all button[data-nav].on i{background:linear-gradient(180deg,#E3CDA1,#C2A469);color:#20180A;}
+}
+@keyframes navOpen{from{opacity:0;transform:translateY(-6px);}to{opacity:1;transform:none;}}
+@media (max-width:760px) and (prefers-reduced-motion:reduce){
+  #mainNav.open .nav-all{animation:none;}
 }

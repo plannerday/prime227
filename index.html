@@ -9,7 +9,7 @@
 <meta property="og:title" content="프라임에셋 227본부 다솔지사 · 보험 정보 커뮤니티">
 <meta property="og:description" content="지점 설계사 5인이 직접 쓰는 보상·청구 정보. 작성자 배지에서 바로 상담 연결.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="css/style.css?v=20261223c">
+<link rel="stylesheet" href="css/style.css?v=20261223d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B2035'/%3E%3Crect x='1' y='1' width='30' height='30' fill='none' stroke='%23C2A469'/%3E%3Ctext x='16' y='22' font-family='serif' font-size='16' fill='%23C2A469' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
 </head>
 <body>
@@ -23,19 +23,22 @@
       <span class="bname" id="brandName">프라임에셋 227본부<em id="brandSub">다솔지사 · 보험 정보 커뮤니티</em></span>
     </a>
 
-    <nav class="nav" aria-label="주요 메뉴">
-      <button type="button" class="on" data-nav="home">홈</button>
-      <button type="button" data-nav="all">전체 정보</button>
-      <button type="button" data-nav="실손·보상">보상·청구 사례</button>
-      <button type="button" data-nav="약관·제도">약관·제도 꿀팁</button>
-      <button type="button" class="nav-qc" data-nav="dispute">분쟁 Q&amp;A<i aria-hidden="true">14</i></button>
-      <button type="button" class="nav-qc" data-nav="silson">실손 전환 비교<i aria-hidden="true">NEW</i></button>
-      <button type="button" class="nav-qc" data-nav="selfcheck">내 보험 셀프 점검<i aria-hidden="true">1분</i></button>
-      <button type="button" class="nav-qc" data-nav="claimdocs">청구 서류 찾기<i aria-hidden="true">상황별</i></button>
-      <button type="button" class="nav-qc" data-nav="newyear">2027 새해 보험<i aria-hidden="true">NEW</i></button>
-      <button type="button" class="nav-qc" data-nav="faq">자주 묻는 질문<i aria-hidden="true">10</i></button>
-      <button type="button" class="nav-qc" data-nav="inquiry">1분 간편 문의<i aria-hidden="true">NEW</i></button>
-      <button type="button" data-nav="about">지점 소개</button>
+    <nav class="nav" id="mainNav" aria-label="주요 메뉴">
+      <button type="button" class="on nav-core" data-nav="home" style="--nav-order:1">홈</button>
+      <button type="button" class="nav-qc nav-core" data-nav="inquiry" style="--nav-order:11">1분 간편 문의<i aria-hidden="true">NEW</i></button>
+      <button type="button" class="nav-qc nav-core" data-nav="selfcheck" style="--nav-order:7">내 보험 셀프 점검<i aria-hidden="true">1분</i></button>
+      <button type="button" class="nav-core" data-nav="about" style="--nav-order:12">지점 소개</button>
+      <button type="button" class="nav-more" id="navMore" aria-expanded="false" aria-controls="navAll"><span class="nav-more-ic" aria-hidden="true">☰</span> 전체 메뉴</button>
+      <div class="nav-all" id="navAll">
+        <button type="button" data-nav="all" style="--nav-order:2">전체 정보</button>
+        <button type="button" data-nav="실손·보상" style="--nav-order:3">보상·청구 사례</button>
+        <button type="button" data-nav="약관·제도" style="--nav-order:4">약관·제도 꿀팁</button>
+        <button type="button" class="nav-qc" data-nav="dispute" style="--nav-order:5">분쟁 Q&amp;A<i aria-hidden="true">14</i></button>
+        <button type="button" class="nav-qc" data-nav="silson" style="--nav-order:6">실손 전환 비교<i aria-hidden="true">NEW</i></button>
+        <button type="button" class="nav-qc" data-nav="claimdocs" style="--nav-order:8">청구 서류 찾기<i aria-hidden="true">상황별</i></button>
+        <button type="button" class="nav-qc" data-nav="newyear" style="--nav-order:9">2027 새해 보험<i aria-hidden="true">NEW</i></button>
+        <button type="button" class="nav-qc" data-nav="faq" style="--nav-order:10">자주 묻는 질문<i aria-hidden="true">10</i></button>
+      </div>
     </nav>
 
     <div class="hd-r" id="authArea"><!-- JS --></div>
@@ -636,6 +639,14 @@
             </div>
           </div>
 
+          <div class="iq-block iq-staff" id="iqStaffBlock">
+            <label class="iq-label" for="iqStaff">담당 설계사 선택 <span class="iq-opt">선택</span> <span class="iq-opt iq-opt-pick" id="iqStaffPick" hidden>선택됨</span></label>
+            <select class="sel" id="iqStaff" aria-describedby="iqStaffHelp">
+              <option value="">지점 공통 · 빠른 배정</option>
+            </select>
+            <p class="iq-help" id="iqStaffHelp"><b>지점 공통 · 빠른 배정</b>은 접수 순서대로 담당 설계사를 정합니다. 특정 설계사에게 묻고 싶으면 위에서 고르세요.</p>
+          </div>
+
           <div class="iq-block">
             <div class="iq-label">2. 궁금한 내용 <em>필수</em> <span class="iq-count" id="iqCount">0 / 300</span></div>
             <textarea class="ta" id="iqContent" rows="3" maxlength="300" placeholder="예) 백내장 수술 실손 청구할 때 병원에서 어떤 서류부터 떼야 하나요?"></textarea>
@@ -731,6 +742,13 @@
       </div>
     </div>
     <p class="ft-note"><b>GA 준법·정보제공 안내 —</b> 본 사이트는 보험 관련 정보 제공을 목적으로 운영되며, 특정 상품의 모집·권유·광고가 아닙니다. 게시된 보상 사례와 청구 서류는 개별 계약 약관과 사고 내용에 따라 결과가 달라질 수 있습니다. 상담 연결은 보험설계사와의 개별 상담으로 이루어지며, 계약 체결 여부는 고객 본인의 판단에 따릅니다. 게시글과 자료의 무단 복제·배포를 금합니다.</p>
+    <div class="ft-law" role="note" aria-label="보험계약 체결 전 필수 안내">
+      <b class="ft-law-t">보험계약 체결 전 꼭 확인하세요</b>
+      <ul>
+        <li>보험계약자가 기존 보험계약을 해지하고 새로운 보험계약을 체결하는 과정에서 보험료 인상, 보장 내용 변경, 면책·감액기간 재적용 등 불이익이 발생할 수 있습니다.</li>
+        <li>계약 체결 전 상품설명서 및 약관을 반드시 확인하시기 바랍니다.</li>
+      </ul>
+    </div>
     <div class="ft-meta">
       <span id="footMeta">보험모집 종사자 소속·명칭: 프라임에셋 227본부 다솔지사 · 준법감시인 확인 완료 · © 2026 PRIME ASSET 227. All rights reserved.</span>
       <span class="demo" id="demoTag" hidden>현재 데모 모드로 동작 중입니다 (Supabase 키를 넣으면 실제 서버로 전환)</span>
@@ -758,9 +776,9 @@
 
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
-<script src="js/demo-data.js?v=20261223c"></script>
+<script src="js/demo-data.js?v=20261223d"></script>
 <script src="js/dispute-data.js"></script>
-<script src="js/supabase-client.js?v=20261223c"></script>
-<script src="js/app.js?v=20261223c"></script>
+<script src="js/supabase-client.js?v=20261223d"></script>
+<script src="js/app.js?v=20261223d"></script>
 </body>
 </html>
