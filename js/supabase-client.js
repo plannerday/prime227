@@ -184,6 +184,39 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
   };
 
   /* ================================================================
+     간편청구 다중 보험사 접수 — claim_submissions 기존 컬럼(pdf_path/pdf_name/pdf_size)만 사용
+       · 1개사: pdf_path/pdf_name 그대로 문자열 (기존 형식 100% 동일)
+       · 여러 곳: pdf_path/pdf_name 에 JSON 배열 — RLS char_length 제한(pdf_path 300·pdf_name 160)에
+         맞춰 [전체 키] → [짧은 키 i,p,n,s] → [i,p,s + 이름은 pdf_name] → [병렬 배열] 순서로 줄여 저장.
+         읽는 쪽(claim-app.js ciFilesOf)이 모든 형식을 읽습니다.
+     ================================================================ */
+  function encodeClaimFiles(rows) {
+    const names = JSON.stringify(rows.map((r) => r.name));
+    const nameSafe = names.length <= 158 ? names : '[]';
+    const full = JSON.stringify(rows.map((r) => ({ insurer: r.insurer, path: r.path, name: r.name, size: r.size })));
+    if (full.length <= 290) return { path: full, name: nameSafe };
+    const compact = JSON.stringify(rows.map((r) => ({ i: r.insurer, p: r.path, n: r.name, s: r.size })));
+    if (compact.length <= 290) return { path: compact, name: nameSafe };
+    const slim = JSON.stringify(rows.map((r) => ({ i: r.insurer, p: r.path, s: r.size })));
+    if (slim.length <= 290) return { path: slim, name: nameSafe };
+    const par = JSON.stringify({ i: rows.map((r) => r.insurer), p: rows.map((r) => r.path), s: rows.map((r) => r.size) });
+    return { path: par, name: nameSafe };
+  }
+
+  /* 접수 건에서 파일 경로 목록 추출 (단일 문자열·JSON 모두) — 삭제할 Storage 객체 찾기용 */
+  function claimFilePathsOf(item) {
+    if (!item) return [];
+    const raw = String(item.pdf_path || '').trim();
+    if (raw.charAt(0) !== '[' && raw.charAt(0) !== '{') return raw ? [raw] : [];
+    try {
+      const p = JSON.parse(raw);
+      if (Array.isArray(p)) return p.map((x) => Array.isArray(x) ? x[1] : (x.path || x.p || '')).filter(Boolean);
+      if (p && Array.isArray(p.p)) return p.p.filter(Boolean);
+    } catch (e) { /* ignore */ }
+    return raw ? [raw] : [];
+  }
+
+  /* ================================================================
      공통 상태
      ================================================================ */
   const DB = {
@@ -784,40 +817,64 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
        · SQL 미적용(404/401 등) 이면 claimErrorKind(err) === 'not_configured' */
     async createClaimSubmission(input) {
       const inb = input || {};
-      const blob = inb.blob;
-      if (!blob) throw new Error('접수할 청구서 파일이 없습니다.');
+      let files = Array.isArray(inb.files) && inb.files.length ? inb.files.slice() : [];
+      if (!files.length) {
+        if (!inb.blob) throw new Error('접수할 청구서 파일이 없습니다.');
+        files = [{ insurer: '', blob: inb.blob, pdf_name: inb.pdf_name || 'claim.pdf' }];
+      }
+      files = files.filter((f) => f && f.blob);
+      if (!files.length) throw new Error('접수할 청구서 파일이 없습니다.');
+      const single = files.length === 1;
       const now = new Date().toISOString();
       const agentKey = String(inb.agent_key || '').trim().slice(0, 20);
       const agentName = String(inb.agent_name || '').trim().slice(0, 40);
       const applicantName = String(inb.applicant_name || '').trim().slice(0, 40);
       const insurerNames = String(inb.insurer_names || '').trim().slice(0, 200);
       const claimType = String(inb.claim_type || '').trim().slice(0, 60);
-      const pdfName = String(inb.pdf_name || 'claim.pdf').trim().slice(0, 160);
-      const isPdf = (blob.type || '').indexOf('pdf') >= 0;
-      const ext = isPdf ? 'pdf' : 'png';
-      const mime = blob.type || (isPdf ? 'application/pdf' : 'image/png');
+      const extOf = (blob) => ((blob.type || '').indexOf('pdf') >= 0 ? 'pdf' : 'png');
+      const mimeOf = (blob) => blob.type || 'application/pdf';
+      const totalSize = files.reduce((n, f) => n + (f.blob.size || 0), 0);
 
       if (this.mode === 'demo') {
         const id = 'clm-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
-        const path = 'demo/' + id + '.' + ext;
+        const paths = [];
         try {
-          await idbPdfs.put(path, blob);
+          for (let i = 0; i < files.length; i++) {
+            const path = single ? ('demo/' + id + '.' + extOf(files[i].blob))
+                                : ('demo/' + id + '-' + i + '.' + extOf(files[i].blob));
+            await idbPdfs.put(path, files[i].blob);
+            paths.push(path);
+          }
         } catch (e) {
+          for (const p of paths) { try { await idbPdfs.del(p); } catch (e2) { /* ignore */ } }
           const err = new Error('브라우저 저장 공간에 파일을 저장하지 못했습니다.');
           err.claimKind = 'demo_storage';
           throw err;
+        }
+        let pdfPath, pdfName;
+        if (single) {
+          pdfPath = paths[0];
+          pdfName = String(files[0].pdf_name || 'claim.pdf').trim().slice(0, 160);
+        } else {
+          const enc = encodeClaimFiles(files.map((f, i) => ({
+            insurer: String(f.insurer || f.pdf_name || ('파일 ' + (i + 1))).slice(0, 30),
+            path: paths[i],
+            name: String(f.pdf_name || ('claim-' + i + '.pdf')).trim().slice(0, 120),
+            size: f.blob.size || 0
+          })));
+          pdfPath = enc.path; pdfName = enc.name;
         }
         const item = {
           id, created_at: now, updated_at: now,
           agent_key: agentKey, agent_name: agentName,
           applicant_name: applicantName, insurer_names: insurerNames, claim_type: claimType,
-          status: '대기', pdf_path: path, pdf_name: pdfName, pdf_size: blob.size || 0,
+          status: '대기', pdf_path: pdfPath, pdf_name: pdfName, pdf_size: totalSize,
           agreed_at: now, handled_at: null, handled_by: null
         };
         const list = store.read(K.claims, []);
         list.unshift(item);
         if (!store.write(K.claims, list)) {
-          try { await idbPdfs.del(path); } catch (e) { /* ignore */ }
+          for (const p of paths) { try { await idbPdfs.del(p); } catch (e) { /* ignore */ } }
           throw new Error('브라우저 저장 공간이 부족해 접수 기록을 저장하지 못했습니다.');
         }
         return item;
@@ -828,23 +885,45 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       const p2 = (n) => (n < 10 ? '0' + n : '' + n);
       const stamp = '' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
       const rand = Math.random().toString(36).slice(2, 8);
-      const path = 'submissions/' + (agentKey || 'none') + '/' + stamp + '-' + rand + '.' + ext;
-      const up = await this.client.storage.from('claim-pdfs').upload(path, blob, { contentType: mime, upsert: false });
-      if (up.error) {
-        up.error.claimStage = 'upload';
-        if (claimErrorKind(up.error) === 'error') up.error.claimKind = 'error';
-        throw up.error;
+      const shortStamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const paths = [];
+      for (let i = 0; i < files.length; i++) {
+        /* 1개사는 기존 경로 형식 그대로, 여러 곳은 pdf_path 300자 제한에 맞춘 짧은 경로(s/…) */
+        const path = single
+          ? ('submissions/' + (agentKey || 'none') + '/' + stamp + '-' + rand + '.' + extOf(files[i].blob))
+          : ('s/' + (agentKey || 'none') + '/' + shortStamp + '-' + i + '.' + extOf(files[i].blob));
+        const up = await this.client.storage.from('claim-pdfs').upload(path, files[i].blob, { contentType: mimeOf(files[i].blob), upsert: false });
+        if (up.error) {
+          for (const p0 of paths) { try { await this.client.storage.from('claim-pdfs').remove([p0]); } catch (e) { /* ignore */ } }
+          up.error.claimStage = 'upload';
+          if (claimErrorKind(up.error) === 'error') up.error.claimKind = 'error';
+          throw up.error;
+        }
+        paths.push(path);
+      }
+      let pdfPath, pdfName;
+      if (single) {
+        pdfPath = paths[0];
+        pdfName = String(files[0].pdf_name || 'claim.pdf').trim().slice(0, 160);
+      } else {
+        const enc = encodeClaimFiles(files.map((f, i) => ({
+          insurer: String(f.insurer || f.pdf_name || ('파일 ' + (i + 1))).slice(0, 30),
+          path: paths[i],
+          name: String(f.pdf_name || ('claim-' + i + '.pdf')).trim().slice(0, 120),
+          size: f.blob.size || 0
+        })));
+        pdfPath = enc.path; pdfName = enc.name;
       }
       const row = {
         agent_key: agentKey, agent_name: agentName,
         applicant_name: applicantName, insurer_names: insurerNames, claim_type: claimType,
-        status: '대기', pdf_path: path, pdf_name: pdfName, pdf_size: blob.size || 0,
+        status: '대기', pdf_path: pdfPath, pdf_name: pdfName, pdf_size: totalSize,
         agreed_at: now
       };
       /* anon에게는 INSERT만 허용(SELECT 권한 없음) → .select()를 붙이지 않습니다 */
       const { error } = await this.client.from('claim_submissions').insert(row);
       if (error) {
-        try { await this.client.storage.from('claim-pdfs').remove([path]); } catch (e) { /* ignore */ }
+        try { await this.client.storage.from('claim-pdfs').remove(paths); } catch (e) { /* ignore */ }
         error.claimStage = 'insert';
         if (claimErrorKind(error) === 'error') error.claimKind = 'error';
         throw error;
@@ -911,35 +990,38 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       return data;
     },
 
-    /* PDF 내려받기용 주소 — live: 2분짜리 signed URL / demo: IndexedDB Blob URL */
-    async getClaimPdfUrl(item) {
-      if (!item || !item.pdf_path) throw new Error('저장된 청구서 파일이 없습니다.');
-      const fileName = item.pdf_name || 'claim.pdf';
+    /* PDF 내려받기용 주소 — live: 2분짜리 signed URL / demo: IndexedDB Blob URL
+       · file 을 주면 다중 보험사 접수 건의 그 파일(entry.path/entry.name)을 내려받습니다 */
+    async getClaimPdfUrl(item, file) {
+      const path = (file && file.path) || (item && item.pdf_path);
+      if (!item || !path) throw new Error('저장된 청구서 파일이 없습니다.');
+      const fileName = (file && file.name) || item.pdf_name || 'claim.pdf';
       if (this.mode === 'demo') {
-        const blob = await idbPdfs.get(item.pdf_path);
+        const blob = await idbPdfs.get(path);
         if (!blob) throw new Error('저장된 청구서 파일을 찾을 수 없습니다.');
         return { url: URL.createObjectURL(blob), fileName, revoke: true };
       }
       if (!this.isStaff()) throw new Error('직원만 청구서 PDF를 내려받을 수 있습니다.');
       const { data, error } = await this.client.storage.from('claim-pdfs')
-        .createSignedUrl(item.pdf_path, 120, { download: fileName });
+        .createSignedUrl(path, 120, { download: fileName });
       if (error) throw error;
       if (!data || !data.signedUrl) throw new Error('다운로드 주소를 만들지 못했습니다.');
       return { url: data.signedUrl, fileName, revoke: false };
     },
 
-    /* 접수 1건 삭제 — Storage 파일과 DB 행을 함께 삭제 */
+    /* 접수 1건 삭제 — 연결된 Storage 파일(다중 보험사면 전부)과 DB 행을 함께 삭제 */
     async deleteClaimSubmission(item) {
       if (!item || !item.id) throw new Error('삭제할 접수 기록이 없습니다.');
+      const paths = claimFilePathsOf(item);
       if (this.mode === 'demo') {
-        if (item.pdf_path) { try { await idbPdfs.del(item.pdf_path); } catch (e) { /* ignore */ } }
+        for (const p of paths) { try { await idbPdfs.del(p); } catch (e) { /* ignore */ } }
         const list = store.read(K.claims, []).filter((x) => x.id !== item.id);
         if (!store.write(K.claims, list)) throw new Error('삭제 내용을 저장하지 못했습니다.');
         return true;
       }
       if (!this.isStaff()) throw new Error('직원만 접수 기록을 삭제할 수 있습니다.');
-      if (item.pdf_path) {
-        const rm = await this.client.storage.from('claim-pdfs').remove([item.pdf_path]);
+      if (paths.length) {
+        const rm = await this.client.storage.from('claim-pdfs').remove(paths);
         if (rm.error) { rm.error.claimStage = 'storage-delete'; throw rm.error; }
       }
       const { error } = await this.client.from('claim_submissions').delete().eq('id', item.id);

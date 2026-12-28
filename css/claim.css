@@ -541,3 +541,41 @@
   #claim .ci-faxdir-row{font-size:12.5px;}
   #claim .ci-copy{min-height:40px;}
 }
+
+/* ---------- 34개사 보험사 선택 (분류 필터 · 분류 머리말) ---------- */
+#claim .ins-cats {display:flex;gap:6px;flex-wrap:wrap;margin:0 0 9px}
+#claim .ins-cat {min-height:38px;padding:0 12px;border:1.5px solid #D8CDB6;border-radius:999px;background:#FFFDF8;
+    color:#1E3448;font-size:13px;font-weight:800;white-space:nowrap;line-height:1.2}
+#claim .ins-cat:hover {background:#FBF4E4}
+#claim .ins-cat.on {border-color:#0B2035;background:#0B2035;color:#F8F1E2}
+#claim .ins-group-title {grid-column:1 / -1;display:flex;align-items:baseline;justify-content:space-between;gap:8px;
+    margin:8px 2px 0;padding-top:8px;border-top:1px solid #E6DDCC}
+#claim .ins-group-title:first-child {margin-top:0;padding-top:0;border-top:none}
+#claim .ins-group-title span {font-size:13.5px;font-weight:800;color:#8A6A31;letter-spacing:.2px}
+#claim .ins-group-title em {font-style:normal;font-size:12px;font-weight:700;color:#64707E}
+#claim .ins-btn {min-height:52px}
+#claim .ins-btn .iname {font-size:14.5px}
+#claim .ins-btn .fax {font-size:11.5px;padding:4px 7px}
+
+/* ---------- 4단계 · 보험사별 공식 청구서 PDF 목록 ---------- */
+#claim .pdf-list {list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+#claim .pdf-row {border:1.5px solid #E3D9C7;border-radius:12px;background:#fff;padding:10px 11px;
+    display:flex;flex-direction:column;gap:8px}
+#claim .pdf-row.ready {border-color:#BFD5C2;background:#F8FBF7}
+#claim .pdf-row.err {border-color:#E8C4BC;background:#FFF8F6}
+#claim .pdf-row-main {display:flex;flex-direction:column;gap:2px;min-width:0}
+#claim .pdf-row-main strong {font-size:14.5px;font-weight:800;color:#0B2035;line-height:1.35}
+#claim .pdf-row-meta {font-size:12.5px;font-weight:700;color:#3F6B4A;line-height:1.4}
+#claim .pdf-row.err .pdf-row-meta {color:#9E3B31}
+#claim .pdf-row:not(.ready):not(.err) .pdf-row-meta {color:#8A6A31}
+#claim .pdf-row-file {font-size:11.5px;color:#64707E;line-height:1.4;overflow-wrap:anywhere}
+#claim .pdf-save-btn {width:100%;min-height:46px;font-size:14px}
+#claim .pdf-save-btn[disabled] {opacity:.55}
+@media (min-width:620px) {
+  #claim .pdf-row {flex-direction:row;align-items:center;justify-content:space-between;gap:10px}
+  #claim .pdf-save-btn {width:auto;flex:none;min-width:190px}
+}
+
+/* ---------- 접수함 · 다중 보험사 접수 카드 (보험사별 PDF 버튼) ---------- */
+#claim .ci-pdf-row {display:flex;flex-wrap:wrap;gap:6px;width:100%}
+#claim .ci-pdf-row .ci-btn {flex:0 1 auto;min-width:120px}

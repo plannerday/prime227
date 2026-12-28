@@ -14,18 +14,16 @@
     { id:'pet',       label:'펫',       sub:'반려동물 진료' }
   ];
 
-  var INSURERS = [
-    { id:'samsung', name:'삼성화재',      fax:'0505-162-0872' },
-    { id:'hyundai', name:'현대해상',      fax:'0507-774-6060' },
-    { id:'db',      name:'DB손해보험',    fax:'0505-181-4862' },
-    { id:'kb',      name:'KB손해보험',    fax:'0505-136-6500' },
-    { id:'meritz',  name:'메리츠화재',    fax:'0505-021-3400' },
-    { id:'hanwha',  name:'한화손해보험',  fax:'0502-779-1004' },
-    { id:'lotte',   name:'롯데손해보험',  fax:'0507-333-9999' },
-    { id:'nh',      name:'NH농협손해보험', fax:'0505-060-7000' },
-    { id:'samsunglife', name:'삼성생명', fax:'', variableFax:true, callCenter:'1588-3114' },
-    { id:'epost',   name:'우체국보험',   fax:'', variableFax:true, callCenter:'1599-0100' }
-  ];
+  /* 보험사 34곳 — 설계사데이 34개사(js/claim-forms-data.js)를 그대로 이식.
+     group: 손해보험 13 · 생명보험 19 · 기타 2(카카오페이손해보험·우체국보험)
+     variableFax: 콜센터에서 1회용(가상) 팩스번호를 발급받아 입력하는 곳 · noFax: 팩스 접수 없음 */
+  var INSURERS = (window.CLAIM_FORMS_INFO || []).map(function(f){
+    return { id:f.id, name:f.name, short:f.short || f.name, group:f.group || '손해보험',
+             fax:f.fax || '', callCenter:f.callCenter || '', variableFax:!!f.variableFax, noFax:!!f.noFax,
+             faxNote:f.faxNote || '', formPages:f.formPages || 1, form:f.form || '' };
+  });
+  var INS_GROUPS = ['손해보험', '생명보험', '기타'];
+  function insById(id){ for(var i=0;i<INSURERS.length;i++){ if(INSURERS[i].id===id) return INSURERS[i]; } return null; }
 
   var COST_PER_PAGE = 50;
 
@@ -56,6 +54,7 @@
     step: 1,
     claimType: 'disease',
     insurers: new Set(),
+    insCat: 'all',      // 1단계 보험사 분류 필터 (all / 손해보험 / 생명보험 / 기타)
     minor: false,
     partiesDifferent: false,
     fields: { name:'', birth:'', rrnBack:'', phone:'', bank:'', account:'', accidentDate:'', accidentPlace:'', accidentDesc:'', hospital:'', diagnosis:'',
@@ -137,11 +136,15 @@
 
   function getClaimType(){ return CLAIM_TYPES.find(function(t){ return t.id === state.claimType; }) || CLAIM_TYPES[0]; }
   function selectedInsurers(){ return INSURERS.filter(function(i){ return state.insurers.has(i.id); }); }
-  function variableFaxInsurers(){ return selectedInsurers().filter(function(i){ return i.variableFax; }); }
-  function faxOf(ins){ return ins.variableFax ? String(state.varFax[ins.id] || '').trim() : ins.fax; }
-  function faxLabel(ins){ return faxOf(ins) || '콜센터 발급 번호'; }
-  function pagesPerInsurer(){ return 1 + state.files.length; }
-  function totalPages(){ return selectedInsurers().length * pagesPerInsurer(); }
+  function variableFaxInsurers(){ return selectedInsurers().filter(function(i){ return i.variableFax && !i.noFax; }); }
+  function faxOf(ins){ if(ins.noFax) return ''; return ins.variableFax ? String(state.varFax[ins.id] || '').trim() : ins.fax; }
+  function faxLabel(ins){
+    if(ins.noFax) return '팩스 없음 · 콜센터 ' + ins.callCenter;
+    return faxOf(ins) || ('콜센터 ' + ins.callCenter + ' 발급');
+  }
+  /* 보험사 1곳당 장수 = 그 보험사 공식 청구서·동의서 쪽수 + 첨부 서류 장수 */
+  function pagesPerInsurer(ins){ return ((ins && ins.formPages) || 1) + state.files.length; }
+  function totalPages(){ return selectedInsurers().reduce(function(n, ins){ return n + pagesPerInsurer(ins); }, 0); }
   function estimatedCost(){ return totalPages() * COST_PER_PAGE; }
   function formatDateKR(){
     var d = new Date();
@@ -219,7 +222,7 @@
         var vin = vars[i];
         var vd = digits(state.varFax[vin.id]).length;
         if(vd < 9 || vd > 12){
-          setMsg('msg1', vin.name + ' 1회용 팩스번호를 입력해 주세요. 콜센터(' + vin.callCenter + ')에서 본인인증 후 받은 번호입니다.', 'err');
+          setMsg('msg1', vin.name + ' 1회용(가상) 팩스번호를 입력해 주세요. 콜센터(' + vin.callCenter + ')에서 본인인증 후 받은 번호입니다.', 'err');
           var vel = $('vf_' + vin.id);
           if(vel){ vel.focus(); vel.scrollIntoView({ block:'center', behavior:'smooth' }); }
           return false;
@@ -349,37 +352,82 @@
     updateSubmitTarget();
   });
 
+  function insMatches(ins, q){
+    if(!q) return true;
+    if(ins.name.toLowerCase().indexOf(q) !== -1) return true;
+    if((ins.short || '').toLowerCase().indexOf(q) !== -1) return true;
+    if((ins.group || '').indexOf(q) !== -1) return true;
+    if(ins.fax && ins.fax.indexOf(q) !== -1) return true;
+    if(ins.callCenter && ins.callCenter.indexOf(q) !== -1) return true;
+    if(ins.faxNote && ins.faxNote.toLowerCase().indexOf(q) !== -1) return true;
+    if('1회용 가상팩스 콜센터'.indexOf(q) !== -1) return true;
+    return false;
+  }
+
+  function renderInsCats(){
+    var host = $('insCats');
+    if(!host) return;
+    var cats = ['all'].concat(INS_GROUPS);
+    host.innerHTML = '';
+    cats.forEach(function(c){
+      var n = c === 'all' ? INSURERS.length : INSURERS.filter(function(i){ return i.group === c; }).length;
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ins-cat' + (state.insCat === c ? ' on' : '');
+      b.dataset.cat = c;
+      b.setAttribute('aria-pressed', state.insCat === c ? 'true' : 'false');
+      b.textContent = (c === 'all' ? '전체' : c.replace('보험', '')) + ' ' + n;
+      b.addEventListener('click', function(){
+        state.insCat = c;
+        renderInsCats();
+        renderInsurers();
+      });
+      host.appendChild(b);
+    });
+  }
+
   function renderInsurers(){
-    var q = ($('insSearch').value || '').trim().toLowerCase();
+    var q = ($('insSearch') ? ($('insSearch').value || '') : '').trim().toLowerCase().replace(/\s+/g, '');
     var list = $('insList');
     list.innerHTML = '';
-    var filtered = INSURERS.filter(function(i){
-      if(!q) return true;
-      if(i.name.toLowerCase().indexOf(q) !== -1) return true;
-      if(i.fax && i.fax.indexOf(q) !== -1) return true;
-      if(i.variableFax && '1회용 가상 팩스 콜센터'.indexOf(q) !== -1) return true;
-      return false;
+    var base = INSURERS.filter(function(i){
+      if(state.insCat !== 'all' && i.group !== state.insCat) return false;
+      return insMatches(i, q);
     });
-    if(filtered.length === 0){
+    if(base.length === 0){
       var p = document.createElement('p');
       p.className = 'note-empty';
-      p.textContent = '검색 결과가 없습니다. 다른 이름으로 검색해 보세요.';
+      p.textContent = '검색 결과가 없습니다. 다른 이름·분류(손해·생명·기타)로 찾아보세요.';
       list.appendChild(p);
-    } else {
-      filtered.forEach(function(i){
+      updateInsCount();
+      renderVarFaxPanel();
+      return;
+    }
+    INS_GROUPS.forEach(function(g){
+      var items = base.filter(function(i){ return i.group === g; });
+      if(!items.length) return;
+      var h = document.createElement('div');
+      h.className = 'ins-group-title';
+      var selN = items.filter(function(i){ return state.insurers.has(i.id); }).length;
+      h.innerHTML = '<span>' + esc(g) + '</span><em>' + items.length + '곳' + (selN ? ' · ' + selN + '곳 선택' : '') + '</em>';
+      list.appendChild(h);
+      items.forEach(function(i){
         var b = document.createElement('button');
         b.type = 'button';
         b.className = 'ins-btn';
         b.dataset.id = i.id;
+        b.dataset.group = i.group;
         b.setAttribute('aria-pressed', state.insurers.has(i.id) ? 'true' : 'false');
-        var faxHtml = i.variableFax
-          ? '<span class="fax var"><em>1회용</em>콜센터 발급</span>'
-          : '<span class="fax"><em>팩스</em>' + esc(i.fax) + '</span>';
+        var faxHtml;
+        if(i.noFax) faxHtml = '<span class="fax var"><em>팩스 없음</em>콜센터 ' + esc(i.callCenter) + '</span>';
+        else if(i.variableFax) faxHtml = '<span class="fax var"><em>1회용</em>콜센터 ' + esc(i.callCenter) + '</span>';
+        else faxHtml = '<span class="fax"><em>팩스</em>' + esc(i.fax) + '</span>';
         b.innerHTML = '<span class="iname"><span class="tick" aria-hidden="true">✓</span>' + esc(i.name) + '</span>' + faxHtml;
+        if(i.faxNote) b.title = i.name + ' · ' + i.faxNote;
         b.addEventListener('click', function(){ toggleInsurer(i.id); });
         list.appendChild(b);
       });
-    }
+    });
     updateInsCount();
     renderVarFaxPanel();
   }
@@ -387,19 +435,29 @@
   function renderVarFaxPanel(){
     var panel = $('varFaxPanel');
     var vars = variableFaxInsurers();
-    if(vars.length === 0){
+    var noFaxSel = selectedInsurers().filter(function(i){ return i.noFax; });
+    if(vars.length === 0 && noFaxSel.length === 0){
       panel.hidden = true;
       panel.innerHTML = '';
       return;
     }
     panel.hidden = false;
-    var html = '<h3>콜센터에서 받은 1회용 팩스번호 입력</h3>' +
-      '<p class="vf-hint">삼성생명·우체국보험은 고정 팩스번호 없이, 콜센터 본인인증 후 발급되는 1회용(가상) 번호로만 접수합니다. 통화 후 받은 번호를 적어 주세요. 유효시간이 짧아 발급 직후 보내야 합니다.</p>';
-    vars.forEach(function(ins){
-      var val = state.varFax[ins.id] || '';
-      html += '<label class="field-label" for="vf_' + ins.id + '">' + esc(ins.name) + ' 1회용 팩스번호 <small>콜센터 ' + esc(ins.callCenter) + '</small></label>' +
-              '<input class="input" id="vf_' + ins.id + '" data-vf="' + ins.id + '" type="tel" inputmode="tel" placeholder="예: 0505-123-4567" maxlength="15" autocomplete="off" value="' + esc(val) + '">';
-    });
+    var html = '';
+    if(vars.length){
+      html += '<h3>콜센터에서 받은 1회용 팩스번호 입력</h3>' +
+        '<p class="vf-hint">가상팩스(1회용) 번호로만 접수하는 보험사입니다. 고객센터 본인인증 후 발급받은 번호를 적어 주세요. 유효시간이 짧아 발급 직후 보내야 합니다.</p>';
+      vars.forEach(function(ins){
+        var val = state.varFax[ins.id] || '';
+        html += '<label class="field-label" for="vf_' + ins.id + '">' + esc(ins.name) + ' 1회용 팩스번호 <small>콜센터 ' + esc(ins.callCenter) + '</small></label>' +
+                (ins.faxNote ? '<p class="vf-hint" style="margin:-2px 0 4px">' + esc(ins.faxNote) + '</p>' : '') +
+                '<input class="input" id="vf_' + ins.id + '" data-vf="' + ins.id + '" type="tel" inputmode="tel" placeholder="예: 0505-123-4567" maxlength="15" autocomplete="off" value="' + esc(val) + '">';
+      });
+    }
+    if(noFaxSel.length){
+      html += '<p class="vf-hint" style="margin-top:8px"><b>팩스 접수가 없는 보험사:</b> ' +
+        noFaxSel.map(function(i){ return esc(i.name) + ' (콜센터 ' + esc(i.callCenter) + ')'; }).join(', ') +
+        ' — 카카오톡 채널·실손24 앱 접수를 이용합니다. 팩스번호 입력은 필요 없습니다.</p>';
+    }
     panel.innerHTML = html;
     panel.querySelectorAll('[data-vf]').forEach(function(inp){
       inp.addEventListener('input', function(){
@@ -418,6 +476,9 @@
     if(state.insurers.has(id)) state.insurers.delete(id); else state.insurers.add(id);
     var btn = qs('.ins-btn[data-id="' + id + '"]');
     if(btn){ btn.setAttribute('aria-pressed', state.insurers.has(id) ? 'true' : 'false'); }
+    /* 분류 머리말의 'N곳 선택' 표시 갱신 */
+    var gt = qs('.ins-group-title');
+    if(gt && state.insCat === 'all' && !($('insSearch') && $('insSearch').value)) renderInsurers();
     updateInsCount();
     renderVarFaxPanel();
     clearMsg('msg1');
@@ -1248,7 +1309,7 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 4단계 — 지사 담당 설계사에게 바로 접수하기                          */
+  /* 4단계 — 보험사별 공식 청구서 PDF + 지사 담당 설계사에게 바로 접수    */
   /* ------------------------------------------------------------------ */
   function submitSig(){ return pdfStateSignature() + '|' + (state.agentKey || ''); }
 
@@ -1264,7 +1325,12 @@
       var rows = [];
       rows.push('접수 담당: ' + esc(it.agent_name || agentLabel(state.agentKey)));
       rows.push('보험사: ' + esc(it.insurer_names || '-'));
-      rows.push('보낸 파일: ' + esc(it.pdf_name || '-'));
+      if(it.files && it.files.length > 1){
+        rows.push('보낸 파일: 보험사별 공식 청구서 PDF ' + it.files.length + '개 (총 ' + (it.pages || 0) + '쪽)');
+        rows.push(it.files.map(function(f){ return esc(f.insurer) + ' ' + (f.pages ? f.pages + '쪽' : ''); }).join(' · '));
+      } else {
+        rows.push('보낸 파일: ' + esc(it.pdf_name || '-') + (it.pdf_size ? ' (' + esc(fmtSize(it.pdf_size)) + ')' : ''));
+      }
       if(it.created_at) rows.push('접수 시각: ' + esc(fmtKst(it.created_at)));
       if(it.id) rows.push('접수번호: ' + esc(String(it.id).slice(0, 8).toUpperCase()));
       $('claimSubmitDoneDesc').innerHTML = rows.join('<br>');
@@ -1274,9 +1340,9 @@
     var sel = selectedInsurers(), type = getClaimType();
     $('claimSubmitInsurers').textContent = sel.length ? sel.map(function(i){ return i.name; }).join(', ') : '-';
     $('claimSubmitType').textContent = type.label + ' · ' + type.sub;
-    $('claimSubmitFile').textContent = state.insurers.has('samsung')
-      ? '삼성화재 공식 청구서 PDF (공식 청구서·동의서 6쪽' + (state.files.length ? ' + 첨부 ' + state.files.length + '건' : '') + ')'
-      : '보험금 청구서 요약 이미지(PNG) 1장';
+    $('claimSubmitFile').textContent = sel.length
+      ? '보험사별 공식 청구서 PDF ' + sel.length + '개 (각 ' + (state.files.length ? '공식 양식 + 첨부 ' + state.files.length + '건' : '공식 양식') + ' · 총 ' + totalPages() + '쪽)'
+      : '-';
     var cb = $('claimSubmitConsent');
     if(cb){ cb.disabled = !!state.submitting; cb.checked = !!state.submitConsent; }
     var btn = $('btnSubmitClaim');
@@ -1288,20 +1354,18 @@
     clearMsg('submitStatus');
   });
 
-  async function buildSubmissionFile(){
-    if(state.insurers.has('samsung')){
-      var sigKey = pdfStateSignature();
-      var res = (pdfCacheState.built && pdfCacheState.sig === sigKey)
-        ? pdfCacheState.built
-        : await prepareOfficialPdf(true);
-      if(!res || !pdfCacheState.blob || pdfCacheState.sig !== sigKey){
-        throw new Error('삼성화재 공식 청구서 PDF를 만들지 못했습니다.');
-      }
-      return { blob: pdfCacheState.blob, fileName: res.fileName };
+  /* 선택한 보험사마다 공식 청구서 PDF 를 하나씩 만들어 접수·저장에 씁니다 */
+  async function buildSubmissionFiles(){
+    var sel = selectedInsurers();
+    if(!sel.length) throw new Error('접수할 보험사를 먼저 선택해 주세요.');
+    var out = [];
+    for(var i = 0; i < sel.length; i++){
+      var ins = sel[i];
+      var c = await buildInsurerPdf(ins.id, false);
+      if(!c || !c.built || !c.blob) throw new Error(ins.name + ' 공식 청구서 PDF를 만들지 못했습니다.');
+      out.push({ insurer: ins.name, insurerId: ins.id, blob: c.blob, fileName: c.built.fileName, pageCount: c.built.pageCount });
     }
-    var blob = await buildSummaryBlob();
-    var safeName = (state.fields.name || '고객').replace(/\s+/g, '');
-    return { blob: blob, fileName: '보험금_청구서_합본_' + safeName + '_' + dateStamp() + '.png' };
+    return out;
   }
 
   async function submitClaimToBranch(){
@@ -1324,17 +1388,18 @@
     state.submitting = true;
     if(btn){ btn.disabled = true; btn.textContent = '접수 중…'; }
     var cb2 = $('claimSubmitConsent'); if(cb2) cb2.disabled = true;
-    setMsg('submitStatus', '청구서 파일을 만들고 담당 설계사에게 전송하는 중입니다…', 'info');
+    setMsg('submitStatus', '보험사별 공식 청구서 PDF ' + sel.length + '개를 만들고 담당 설계사에게 전송하는 중입니다…', 'info');
     try {
-      var file = await buildSubmissionFile();
+      var files = await buildSubmissionFiles();
+      var totalSize = files.reduce(function(n, f){ return n + (f.blob.size || 0); }, 0);
+      var totalPgs = files.reduce(function(n, f){ return n + (f.pageCount || 0); }, 0);
       var item = await DB.createClaimSubmission({
         agent_key: state.agentKey || '',
         agent_name: a ? a.label : '지정 없음 (지사 공통)',
         applicant_name: state.fields.name,
         insurer_names: sel.map(function(i){ return i.name; }).join(', '),
         claim_type: type.label + ' · ' + type.sub,
-        blob: file.blob,
-        pdf_name: file.fileName
+        files: files.map(function(f){ return { insurer: f.insurer, blob: f.blob, pdf_name: f.fileName }; })
       });
       state.submittedItem = {
         id: item && item.id ? item.id : '',
@@ -1342,8 +1407,10 @@
         agent_name: a ? a.label : '지정 없음 (지사 공통)',
         insurer_names: sel.map(function(i){ return i.name; }).join(', '),
         claim_type: type.label + ' · ' + type.sub,
-        pdf_name: file.fileName,
-        pdf_size: file.blob.size || 0
+        pdf_name: files.length > 1 ? ('보험사별 공식 청구서 PDF ' + files.length + '개') : files[0].fileName,
+        pdf_size: totalSize,
+        pages: totalPgs,
+        files: files.map(function(f){ return { insurer: f.insurer, name: f.fileName, size: f.blob.size || 0, pages: f.pageCount || 0 }; })
       };
       state.submittedSig = submitSig();
       state.submitConsent = false;
@@ -1358,11 +1425,11 @@
       console.error('[claim] 접수 실패', err);
       var kind = (window.DB && DB.claimErrorKind) ? DB.claimErrorKind(err) : ((err && err.claimKind) || '');
       if(kind === 'not_configured'){
-        setMsg('submitStatus', '아직 접수 저장소(DB) 연결 설정 전이라 바로 접수는 어려워요. 위 [실제 삼성화재 청구서 PDF 저장하기] 또는 [카톡·공유로 PDF 보내기]로 담당 설계사에게 보내 주세요.', 'info');
+        setMsg('submitStatus', '아직 접수 저장소(DB) 연결 설정 전이라 바로 접수는 어려워요. 위 [보험사별 PDF 저장] 또는 [카톡·공유로 PDF 보내기]로 담당 설계사에게 보내 주세요.', 'info');
       } else if(kind === 'demo_storage'){
-        setMsg('submitStatus', '이 브라우저에 파일을 저장하지 못해 접수하지 못했습니다. [실제 삼성화재 청구서 PDF 저장하기] 또는 [카톡·공유로 PDF 보내기]를 이용해 주세요.', 'err');
+        setMsg('submitStatus', '이 브라우저에 파일을 저장하지 못해 접수하지 못했습니다. [보험사별 PDF 저장] 또는 [카톡·공유로 PDF 보내기]를 이용해 주세요.', 'err');
       } else {
-        setMsg('submitStatus', '접수하지 못했습니다. 잠시 후 다시 시도하시거나 [실제 삼성화재 청구서 PDF 저장하기]·[카톡·공유로 PDF 보내기]로 담당 설계사에게 보내 주세요.', 'err');
+        setMsg('submitStatus', '접수하지 못했습니다. ' + ((err && err.message) ? err.message + ' ' : '') + '[보험사별 PDF 저장]·[카톡·공유로 PDF 보내기]로 담당 설계사에게 보내 주세요.', 'err');
       }
     } finally {
       state.submitting = false;
@@ -1375,7 +1442,7 @@
   function renderStep4A(){
     var sel = selectedInsurers();
     var type = getClaimType();
-    $('sumLine').textContent = '보험사 ' + sel.length + '곳 · 청구서 ' + sel.length + '장 · 첨부 서류 ' + state.files.length + '건';
+    $('sumLine').textContent = '보험사 ' + sel.length + '곳 · 공식 청구서 PDF ' + sel.length + '개 · 첨부 서류 ' + state.files.length + '건';
 
     var sigUrl = sigCanvas.toDataURL('image/png');
     var benSigUrl = hasBeneficiarySig() ? benSigCanvas.toDataURL('image/png') : '';
@@ -1399,13 +1466,14 @@
     sel.forEach(function(ins, idx){
       var art = document.createElement('article');
       art.className = 'sheet';
+      art.dataset.ins = ins.id;
       art.innerHTML =
         '<div class="sheet-head">' +
           '<span class="sheet-no">' + (idx + 1) + '</span>' +
           '<strong>' + esc(ins.name) + '</strong>' +
-          '<span class="fax-chip">' + (ins.variableFax ? '1회용 팩스 ' : '팩스 ') + esc(faxLabel(ins)) + '</span>' +
+          '<span class="fax-chip">' + (ins.noFax ? '팩스 없음 · 콜센터 ' : (ins.variableFax ? '1회용 팩스 ' : '팩스 ')) + esc(faxLabel(ins)) + '</span>' +
         '</div>' +
-        '<p class="sheet-title">보험금 청구서' + (ins.id === 'samsung' ? ' · 실제 공식 PDF 양식 연동' : '') + '</p>' +
+        '<p class="sheet-title">보험금 청구서 · ' + esc(ins.name) + ' 공식 양식 PDF (' + esc(String(pagesPerInsurer(ins))) + '쪽)</p>' +
         '<dl>' +
           '<dt>청구 유형</dt><dd>' + esc(type.label) + ' · ' + esc(type.sub) + '</dd>' +
           '<dt>신청인</dt><dd>' + esc(state.fields.name) + ' (' + esc(state.fields.birth) + '-*******)</dd>' +
@@ -1423,7 +1491,7 @@
           '<img src="' + sigUrl + '" alt="자필 서명">' +
         '</div>' +
         benSigBlockHtml +
-        '<p class="sheet-foot">첨부: ' + esc(docsText) + ' · 작성일 ' + esc(formatDateKR()) + '</p>';
+        '<p class="sheet-foot">공식 청구서·동의서 ' + esc(String(ins.formPages)) + '쪽 + 첨부 ' + state.files.length + '건 = 총 ' + esc(String(pagesPerInsurer(ins))) + '쪽 · 첨부: ' + esc(docsText) + ' · 작성일 ' + esc(formatDateKR()) + '</p>';
       stack.appendChild(art);
     });
     syncOfficialPdfUi(sel);
@@ -1432,25 +1500,25 @@
   function renderStep4B(){
     var sel = selectedInsurers();
     var n = sel.length;
-    var each = pagesPerInsurer();
-    var pages = n * each;
+    var pages = totalPages();
     var cost = pages * COST_PER_PAGE;
     $('costTotal').textContent = cost.toLocaleString('ko-KR') + '원';
     $('costCalc').textContent = n > 0 ? '총 ' + pages + '장 × 50원' : '보험사 선택 필요';
     $('costNote').textContent = n > 0
-      ? '1장당 약 50원 · 페이지 수 기준 (예: 10장 약 500원) · 보험사 ' + n + '곳 × (청구서 1장 + 첨부 ' + state.files.length + '장 = ' + each + '장) = 총 ' + pages + '장'
-      : '1장당 약 50원 · 페이지 수 기준 (예: 10장 약 500원). 보험사 1곳당 청구서 1장 + 첨부 서류 장수로 계산합니다.';
+      ? '1장당 약 50원 · 페이지 수 기준 (예: 10장 약 500원) · 보험사 ' + n + '곳 공식 청구서·동의서 ' + (pages - n * state.files.length) + '장 + 첨부 ' + n + '곳 × ' + state.files.length + '장 = 총 ' + pages + '장'
+      : '1장당 약 50원 · 페이지 수 기준 (예: 10장 약 500원). 보험사별 공식 청구서·동의서 쪽수 + 첨부 서류 장수로 계산합니다.';
 
     var list = $('sendList');
     list.innerHTML = '';
     sel.forEach(function(ins){
       var st = sendStatus[ins.id] || { status:'idle', text:'발송 대기' };
+      var each = pagesPerInsurer(ins);
       var li = document.createElement('li');
       li.className = 'send-row';
       li.dataset.id = ins.id;
       li.innerHTML =
         '<div class="send-main"><strong>' + esc(ins.name) + '</strong>' +
-        '<span class="send-fax">' + (ins.variableFax ? '1회용 팩스 ' : '팩스 ') + esc(faxLabel(ins)) + ' · ' + each + '장</span></div>' +
+        '<span class="send-fax">' + (ins.noFax ? '팩스 없음 · 콜센터 ' : (ins.variableFax ? '1회용 팩스 ' : '팩스 ')) + esc(faxLabel(ins)) + ' · ' + each + '장 (청구서 ' + ins.formPages + ' + 첨부 ' + state.files.length + ')</span></div>' +
         '<span class="send-pill" data-status="' + esc(st.status) + '">' + esc(st.text) + '</span>';
       list.appendChild(li);
     });
@@ -1775,10 +1843,12 @@
   }
 
   /* ------------------------------------------------------------------ */
-  /* 삼성화재 공식 청구서 PDF (공식 양식 + 자필 서명 + 첨부 합본)        */
+  /* 보험사별 공식 청구서 PDF — 설계사데이 34개사 양식 + 자필 서명 + 첨부 합본 */
   /* ------------------------------------------------------------------ */
   var pdfGen = 0;
-  var pdfCacheState = { sig: '', built: null, blob: null, url: '' };
+  var pdfCache = {};           // insId -> { sig, built, blob, url, error }
+  var pdfJobs = {};            // insId -> { sig, promise }
+  var pdfPreviewKey = '';
 
   function isoToday(){
     var d = new Date();
@@ -1837,152 +1907,250 @@
           });
         });
       }).catch(function(){
-        /* 미리보기 렌더가 안 되면 요약 문구만 남깁니다 */
+        /* 미리보기 렌더가 안 되면 목록 문구만 남깁니다 */
       });
     } catch(e) {}
   }
 
-  async function prepareOfficialPdf(force){
-    if(!state.insurers.has('samsung')) return null;
-    if(!window.SamsungClaimPDF) return null;
-    var sigKey = pdfStateSignature();
-    if(!force && pdfCacheState.built && pdfCacheState.sig === sigKey) return pdfCacheState.built;
-    var myGen = ++pdfGen;
-    var btn = $('btnSavePdf');
-    btn.disabled = true;
-    btn.textContent = 'PDF 만드는 중…';
-    setMsg('msgPdf', '삼성화재 공식 청구서 PDF를 만드는 중…', 'info');
-    try {
-      var sigBytes = await window.SamsungClaimPDF.trimmedSignaturePng(sigCanvas);
-      if(!sigBytes) throw new Error('자필 서명을 읽지 못했습니다. 2단계에서 다시 서명해 주세요.');
-      var benSigDataUrl = '';
-      if(hasBeneficiarySig()){
-        var benBytes = await window.SamsungClaimPDF.trimmedSignaturePng(benSigCanvas);
-        if(!benBytes) throw new Error('보험수익자 서명을 읽지 못했습니다. 2단계에서 보험수익자 서명을 다시 해 주세요.');
-        benSigDataUrl = bytesToDataUrl(benBytes);
-      }
-      var res = await window.SamsungClaimPDF.build({
-        name: state.fields.name,
-        birth: state.fields.birth,
-        rrnBack: state.fields.rrnBack,
-        phone: state.fields.phone,
-        bank: state.fields.bank,
-        account: state.fields.account,
-        accidentDate: state.fields.accidentDate,
-        accidentPlace: state.fields.accidentPlace,
-        accidentDesc: state.fields.accidentDesc,
-        hospital: state.fields.hospital,
-        diagnosis: state.fields.diagnosis,
-        claimType: state.claimType,
-        minor: state.minor,
-        legalRepName: state.fields.legalRepName,
-        legalRelation: state.fields.legalRelation,
-        partiesDifferent: state.partiesDifferent,
-        contractorName: state.fields.contractorName,
-        contractorBirth: state.fields.contractorBirth,
-        contractorRrnBack: state.fields.contractorRrnBack,
-        beneficiaryName: state.fields.beneficiaryName,
-        holderName: state.fields.holderName,
-        signPngBytes: sigBytes,
-        signatureDataUrl: bytesToDataUrl(sigBytes),
-        beneficiarySignatureDataUrl: benSigDataUrl,
-        signDate: isoToday(),
-        attachments: state.files.map(function(f){
-          /* 현재 선택 상태를 PDF에 넣습니다 — 보정 ON이면 enhancedDataUrl, OFF면 origDataUrl */
-          return { name: f.name, type: f.type, rawFile: f.rawFile, url: f.url, dataUrl: f.isImage ? filePdfDataUrl(f) : (f.dataUrl || '') };
-        })
-      });
-      if(myGen !== pdfGen) return null;
-      var blob = new Blob([res.bytes], { type: 'application/pdf' });
-      if(pdfCacheState.url){ try { URL.revokeObjectURL(pdfCacheState.url); } catch(e) {} }
-      var url = URL.createObjectURL(blob);
-      pdfCacheState = { sig: sigKey, built: res, blob: blob, url: url };
+  function revokePdfEntry(insId){
+    var c = pdfCache[insId];
+    if(c && c.url){ try { URL.revokeObjectURL(c.url); } catch(e) {} }
+    delete pdfCache[insId];
+  }
+  function clearPdfCache(){
+    Object.keys(pdfCache).forEach(function(k){ revokePdfEntry(k); });
+    pdfCache = {}; pdfJobs = {}; pdfPreviewKey = '';
+    pdfGen++;
+  }
 
-      var attachPart = res.attachPages > 0 ? ' + 첨부 서류 ' + res.attachPages + '페이지' : ' · 첨부 서류 없음';
-      $('officialPdfDesc').textContent = '총 ' + res.pageCount + '페이지로 저장됩니다 (삼성화재 공식 청구서·동의서 ' + res.formPages + '페이지' + attachPart + ', 지급절차 안내문 제외). 입력한 인적사항·주민등록번호·은행·계좌·사고일·사고장소·사고 경위·병원명·진단명·청구유형·체크 항목과 자필 서명이 공식 양식의 해당 칸에 찍히고, 첨부 서류는 뒤 페이지로 합쳐집니다. 미성년자(법정대리인)·계약자·수익자를 입력하면 법정대리인·보험계약자·보험금 수령인·예금주·보험수익자 칸(1·5·6쪽)에 해당 성명을 찍고, 보험수익자(서명) 칸에는 보험수익자 자필 서명 패드에 받은 서명을 피보험자 서명과 따로 찍습니다.';
-      $('pdfPreviewCap').textContent = '생성된 PDF: 총 ' + res.pageCount + '페이지 · ' + res.fileName;
-      var note = '첫 페이지(삼성화재 공식 보험금 청구서) 미리보기입니다.';
-      if(res.attached && res.attached.length) note += ' 합쳐진 첨부: ' + res.attached.join(', ') + '.';
-      if(res.skipped && res.skipped.length) note += ' 합치지 못한 파일: ' + res.skipped.join(', ') + '.';
-      if(res.notes && res.notes.length) note += ' ' + res.notes.join(' ');
-      $('pdfPreviewNote').textContent = note;
-      setMsg('msgPdf', 'PDF 준비 완료 · 총 ' + res.pageCount + '페이지 (' + res.fileName + '). [실제 삼성화재 청구서 PDF 저장하기]를 누르면 내 폰에 내려받습니다.', 'info');
-      renderOfficialPdfPreview(res.bytes);
-      btn.disabled = false;
-      btn.textContent = '실제 삼성화재 청구서 PDF 저장하기';
-      return res;
-    } catch(err){
-      if(myGen !== pdfGen) return null;
-      $('officialPdfDesc').textContent = '삼성화재 공식 청구서·동의서 6쪽에 입력한 인적사항·주민등록번호·은행·계좌·사고일·사고장소·사고 경위·병원명·진단명·청구유형·체크 항목과 자필 서명을 찍고, 3단계에서 첨부한 서류만 뒷 페이지로 합쳐 PDF로 저장합니다. 미성년자(법정대리인)·계약자·수익자를 입력하면 법정대리인·보험계약자·보험금 수령인·예금주·보험수익자 칸(1·5·6쪽)에 해당 성명을 찍고, 보험수익자(서명) 칸에는 보험수익자 자필 서명 패드에 받은 서명을 피보험자 서명과 따로 찍습니다. 지급절차 안내문 3쪽은 넣지 않습니다.';
-      setMsg('msgPdf', '공식 청구서 PDF를 만들지 못했습니다. ' + (err && err.message ? err.message : '다시 시도해 주세요.'), 'err');
-      btn.disabled = false;
-      btn.textContent = '실제 삼성화재 청구서 PDF 저장하기';
-      return null;
+  /* 선택한 보험사 1곳의 공식 청구서 PDF 를 만듭니다(같은 입력이면 캐시 재사용) */
+  async function buildInsurerPdf(insId, force){
+    if(!window.ClaimPDF) throw new Error('공식 청구서 PDF 모듈을 불러오지 못했습니다.');
+    var sig = pdfStateSignature();
+    var c = pdfCache[insId];
+    if(!force && c && c.sig === sig && c.built) return c;
+    var job = pdfJobs[insId];
+    if(!force && job && job.sig === sig) return job.promise;
+    var promise = (async function(){
+      try{
+        var sigBytes = await window.ClaimPDF.trimmedSignaturePng(sigCanvas);
+        if(!sigBytes) throw new Error('자필 서명을 읽지 못했습니다. 2단계에서 다시 서명해 주세요.');
+        var benUrl = '';
+        if(hasBeneficiarySig()){
+          var benBytes = await window.ClaimPDF.trimmedSignaturePng(benSigCanvas);
+          if(!benBytes) throw new Error('보험수익자 서명을 읽지 못했습니다. 2단계에서 보험수익자 서명을 다시 해 주세요.');
+          benUrl = bytesToDataUrl(benBytes);
+        }
+        var f = state.fields;
+        var res = await window.ClaimPDF.build(insId, {
+          name: f.name, birth: f.birth, rrnBack: f.rrnBack, phone: f.phone, bank: f.bank, account: f.account,
+          accidentDate: f.accidentDate, accidentPlace: f.accidentPlace, accidentDesc: f.accidentDesc,
+          hospital: f.hospital, diagnosis: f.diagnosis, claimType: state.claimType,
+          minor: state.minor, legalRepName: f.legalRepName, legalRelation: f.legalRelation,
+          partiesDifferent: state.partiesDifferent, contractorName: f.contractorName, contractorBirth: f.contractorBirth,
+          contractorRrnBack: f.contractorRrnBack, beneficiaryName: f.beneficiaryName, holderName: f.holderName,
+          signPngBytes: sigBytes, signatureDataUrl: bytesToDataUrl(sigBytes), beneficiarySignatureDataUrl: benUrl,
+          signDate: isoToday(),
+          attachments: state.files.map(function(ff){
+            /* 현재 선택 상태(✨ 선명 보정 ON/OFF)를 PDF에 넣습니다 */
+            return { name: ff.name, type: ff.type, rawFile: ff.rawFile, url: ff.url, dataUrl: ff.isImage ? filePdfDataUrl(ff) : (ff.dataUrl || '') };
+          })
+        });
+        if(pdfStateSignature() !== sig) return null;
+        var blob = new Blob([res.bytes], { type: 'application/pdf' });
+        revokePdfEntry(insId);
+        var url = URL.createObjectURL(blob);
+        var entry = { sig: sig, built: res, blob: blob, url: url, error: '' };
+        pdfCache[insId] = entry;
+        return entry;
+      }catch(err){
+        if(pdfStateSignature() === sig){
+          revokePdfEntry(insId);
+          pdfCache[insId] = { sig: sig, built: null, blob: null, url: '', error: (err && err.message) || String(err) };
+        }
+        throw err;
+      }
+    })();
+    pdfJobs[insId] = { sig: sig, promise: promise };
+    function clearJob(){ if(pdfJobs[insId] && pdfJobs[insId].promise === promise) delete pdfJobs[insId]; }
+    promise.then(clearJob, clearJob);
+    return promise;
+  }
+
+  function renderPdfList(){
+    var host = $('officialPdfList');
+    if(!host) return;
+    var sel = selectedInsurers();
+    var sig = pdfStateSignature();
+    host.innerHTML = '';
+    sel.forEach(function(ins){
+      var c = pdfCache[ins.id];
+      var ready = !!(c && c.sig === sig && c.built);
+      var err = (c && c.sig === sig && c.error) ? c.error : '';
+      var li = document.createElement('li');
+      li.className = 'pdf-row' + (ready ? ' ready' : (err ? ' err' : ''));
+      li.dataset.ins = ins.id;
+      var meta, sub;
+      if(ready){
+        meta = '공식 청구서·동의서 ' + c.built.formPages + '쪽' + (c.built.attachPages ? ' + 첨부 ' + c.built.attachPages + '쪽' : '') + ' = 총 ' + c.built.pageCount + '쪽';
+        sub = c.built.fileName;
+      } else if(err){
+        meta = '만들지 못했습니다 — ' + err;
+        sub = ins.title || (ins.name + ' 공식 청구서');
+      } else {
+        meta = 'PDF 만드는 중…';
+        sub = ins.title || (ins.name + ' 공식 청구서');
+      }
+      li.innerHTML =
+        '<div class="pdf-row-main">' +
+          '<strong>' + esc(ins.name) + ' 공식 보험금 청구서</strong>' +
+          '<span class="pdf-row-meta">' + esc(meta) + '</span>' +
+          '<span class="pdf-row-file">' + esc(sub) + '</span>' +
+        '</div>' +
+        '<button type="button" class="btn btn-primary btn-small pdf-save-btn" data-save-pdf="' + esc(ins.id) + '"' + (ready ? '' : ' disabled') + '>📄 ' + esc(ins.name) + ' PDF 저장</button>';
+      host.appendChild(li);
+    });
+    var allReady = sel.length > 0 && sel.every(function(ins){ var c = pdfCache[ins.id]; return !!(c && c.sig === sig && c.built); });
+    var allBtn = $('btnSaveAllPdf');
+    if(allBtn){
+      allBtn.disabled = !allReady;
+      allBtn.textContent = '⬇️ 전체 한꺼번에 저장 (' + sel.length + '개 PDF)';
     }
+  }
+
+  function renderPdfPreview(){
+    var sel = selectedInsurers();
+    var sig = pdfStateSignature();
+    var first = null;
+    sel.forEach(function(ins){
+      var c = pdfCache[ins.id];
+      if(!first && c && c.sig === sig && c.built) first = { ins: ins, c: c };
+    });
+    if(!first){
+      $('pdfPreview').hidden = true;
+      $('pdfPreviewCap').textContent = '';
+      $('pdfPreviewNote').textContent = '';
+      pdfPreviewKey = '';
+      return;
+    }
+    var built = first.c.built;
+    var key = first.ins.id + '|' + sig;
+    $('pdfPreview').hidden = false;
+    $('pdfPreviewCap').textContent = '생성된 PDF 미리보기 · ' + first.ins.name + ' 1쪽 / 총 ' + built.pageCount + '쪽 · ' + built.fileName;
+    var note = [];
+    if(built.attached && built.attached.length) note.push('합쳐진 첨부: ' + built.attached.join(', ') + '.');
+    if(built.skipped && built.skipped.length) note.push('합치지 못한 파일: ' + built.skipped.join(', ') + '.');
+    if(built.notes && built.notes.length) note.push(built.notes.join(' '));
+    $('pdfPreviewNote').textContent = note.join(' ');
+    if(pdfPreviewKey === key) return;
+    pdfPreviewKey = key;
+    renderOfficialPdfPreview(built.bytes);
+  }
+
+  /* 선택한 보험사를 모두 공식 PDF 로 만들기 시작 (보험사별로 그 양식만 fetch) */
+  function ensureAllPdfs(){
+    var sel = selectedInsurers();
+    var sig = pdfStateSignature();
+    Object.keys(pdfCache).forEach(function(k){
+      if(pdfCache[k] && pdfCache[k].sig !== sig) revokePdfEntry(k);
+    });
+    Object.keys(pdfJobs).forEach(function(k){
+      if(pdfJobs[k] && pdfJobs[k].sig !== sig) delete pdfJobs[k];
+    });
+    renderPdfList();
+    if(!sel.length){ return Promise.resolve(); }
+    setMsg('msgPdf', '보험사별 공식 청구서 PDF ' + sel.length + '개를 만드는 중…', 'info');
+    var jobs = sel.map(function(ins){
+      return buildInsurerPdf(ins.id, false).then(function(){
+        if(state.step === 4) renderPdfList();
+        renderPdfPreview();
+      }, function(){
+        if(state.step === 4) renderPdfList();
+      });
+    });
+    return Promise.all(jobs).then(function(){
+      if(pdfStateSignature() !== sig) return;
+      if(state.step !== 4) return;
+      renderPdfList(); renderPdfPreview();
+      var okAll = sel.every(function(ins){ var c = pdfCache[ins.id]; return !!(c && c.sig === sig && c.built); });
+      if(okAll){
+        var parts = sel.map(function(ins){ return ins.name + ' ' + pdfCache[ins.id].built.pageCount + '쪽'; });
+        var total = sel.reduce(function(n, ins){ return n + pdfCache[ins.id].built.pageCount; }, 0);
+        setMsg('msgPdf', '공식 청구서 PDF ' + sel.length + '개 준비 완료 · ' + parts.join(' · ') + ' = 총 ' + total + '쪽. 보험사별 [📄 PDF 저장]을 누르면 내 폰에 내려받습니다.', 'info');
+      } else {
+        setMsg('msgPdf', '일부 보험사 공식 청구서 PDF를 만들지 못했습니다. 다시 시도해 주세요.', 'err');
+      }
+    });
   }
 
   function syncOfficialPdfUi(sel){
-    var hasSam = state.insurers.has('samsung');
-    var hasOther = sel.some(function(i){ return i.id !== 'samsung'; });
-    if(!shareBusy){
-      $('btnDeliver').textContent = hasSam ? '카톡·공유로 PDF 보내기' : '카톡·공유로 요약 이미지 보내기';
-      clearMsg('deliverStatus');
-    }
-    $('officialPdfBox').hidden = !hasSam;
-    $('mixPdfNote').hidden = !hasOther;
-    if(!hasSam){
-      pdfGen++;
-      if(pdfCacheState.url){ try { URL.revokeObjectURL(pdfCacheState.url); } catch(e) {} }
-      pdfCacheState = { sig: '', built: null, blob: null, url: '' };
+    sel = sel || selectedInsurers();
+    if(!sel.length){
+      $('officialPdfBox').hidden = true;
+      clearPdfCache();
       $('pdfPreview').hidden = true;
-      $('btnSavePdf').disabled = false;
-      $('btnSavePdf').textContent = '실제 삼성화재 청구서 PDF 저장하기';
+      $('pdfPreviewCap').textContent = '';
+      $('pdfPreviewNote').textContent = '';
       clearMsg('msgPdf');
       return;
     }
-    prepareOfficialPdf(false);
+    $('officialPdfBox').hidden = false;
+    if(!shareBusy) $('btnDeliver').textContent = '카톡·공유로 PDF 보내기';
+    ensureAllPdfs();
   }
 
-  $('btnSavePdf').addEventListener('click', async function(){
-    if(!state.insurers.has('samsung')) return;
-    var sigKey = pdfStateSignature();
-    var res = (pdfCacheState.built && pdfCacheState.sig === sigKey) ? pdfCacheState.built : await prepareOfficialPdf(true);
-    if(!res || !pdfCacheState.url) return;
-    var a = document.createElement('a');
-    a.href = pdfCacheState.url;
-    a.download = res.fileName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setMsg('msgPdf', '삼성화재 공식 청구서 PDF를 저장했습니다. 파일명: ' + res.fileName + ' (총 ' + res.pageCount + '페이지 · ' + fmtSize(res.bytes.length) + ')', 'ok');
-    toast('삼성화재 공식 청구서 PDF를 저장했습니다');
-  });
-
-  $('btnSavePng').addEventListener('click', async function(){
-    var btn = $('btnSavePng');
-    if(btn.disabled) return;
-    var oldText = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = '이미지 만드는 중…';
-    try {
-      var blob = await buildSummaryBlob();
-      var safeName = (state.fields.name || '고객').replace(/\s+/g, '');
-      var fname = '보험금_청구서_합본_' + safeName + '_' + dateStamp() + '.png';
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = fname;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(err){} }, 5000);
-      setMsg('msgA', '청구서 이미지(PNG)를 저장했습니다. 파일명: ' + fname + ' (' + Math.round(blob.size / 1024) + ' KB)', 'ok');
-    } catch(err){
-      setMsg('msgA', '이미지를 만들지 못했습니다. 다시 시도해 주세요.', 'err');
+  async function saveInsurerPdf(insId){
+    var ins = insById(insId);
+    if(!ins) return false;
+    var sig = pdfStateSignature();
+    var c = pdfCache[insId];
+    if(!c || c.sig !== sig || !c.built){
+      try { c = await buildInsurerPdf(insId, true); } catch(err){ c = null; }
+      renderPdfList(); renderPdfPreview();
     }
-    btn.disabled = false;
-    btn.textContent = oldText;
+    if(!c || !c.built || !c.blob){ setMsg('msgPdf', ins.name + ' 공식 청구서 PDF를 만들지 못했습니다. 다시 시도해 주세요.', 'err'); return false; }
+    downloadBlob(c.blob, c.built.fileName);
+    setMsg('msgPdf', ins.name + ' 공식 청구서 PDF를 저장했습니다. 파일명: ' + c.built.fileName + ' (총 ' + c.built.pageCount + '쪽 · ' + fmtSize(c.built.bytes.length) + ')', 'ok');
+    toast(ins.name + ' 공식 청구서 PDF를 저장했습니다');
+    return true;
+  }
+
+  async function saveAllPdfs(){
+    if(saveAllPdfs.busy) return;
+    var sel = selectedInsurers();
+    if(!sel.length) return;
+    saveAllPdfs.busy = true;
+    var btn = $('btnSaveAllPdf');
+    var old = btn.textContent;
+    btn.disabled = true; btn.textContent = '보험사별 PDF 준비 중…';
+    var okN = 0, fail = [];
+    try {
+      for(var i = 0; i < sel.length; i++){
+        var ins = sel[i], c = null;
+        try { c = await buildInsurerPdf(ins.id, false); } catch(err){ c = null; }
+        if(c && c.built && c.blob){ downloadBlob(c.blob, c.built.fileName); okN++; await wait(400); }
+        else fail.push(ins.name);
+      }
+      renderPdfPreview(); renderPdfList();
+      if(okN){
+        setMsg('msgPdf', '보험사별 공식 청구서 PDF ' + okN + '개를 한꺼번에 저장했습니다.' + (fail.length ? ' 만들지 못한 보험사: ' + fail.join(', ') : ''), fail.length ? 'err' : 'ok');
+        toast('공식 청구서 PDF ' + okN + '개를 저장했습니다');
+      } else {
+        setMsg('msgPdf', '공식 청구서 PDF를 만들지 못했습니다. 다시 시도해 주세요.', 'err');
+      }
+    } finally {
+      saveAllPdfs.busy = false;
+      btn.disabled = false; btn.textContent = old;
+      renderPdfList();
+    }
+  }
+
+  $('officialPdfList').addEventListener('click', function(e){
+    var b = e.target.closest ? e.target.closest('[data-save-pdf]') : null;
+    if(!b || b.disabled) return;
+    saveInsurerPdf(b.getAttribute('data-save-pdf'));
   });
+  $('btnSaveAllPdf').addEventListener('click', function(){ saveAllPdfs(); });
 
   function downloadBlob(blob, fileName){
     var url = URL.createObjectURL(blob);
@@ -1995,11 +2163,11 @@
     setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(e){} }, 5000);
   }
 
-  function canShareFile(file){
+  function canShareFiles(files){
     try {
       return typeof navigator.share === 'function' &&
              typeof navigator.canShare === 'function' &&
-             navigator.canShare({ files: [file] });
+             navigator.canShare({ files: files });
     } catch(e){
       return false;
     }
@@ -2010,30 +2178,22 @@
   }
 
   async function buildSharePayload(){
-    if(state.insurers.has('samsung')){
-      var sigKey = pdfStateSignature();
-      var res = (pdfCacheState.built && pdfCacheState.sig === sigKey)
-        ? pdfCacheState.built
-        : await prepareOfficialPdf(true);
-      if(!res || !pdfCacheState.blob || pdfCacheState.sig !== sigKey){
-        throw new Error('삼성화재 공식 청구서 PDF를 만들지 못했습니다.');
-      }
-      return {
-        file: new File([pdfCacheState.blob], res.fileName, { type: 'application/pdf' }),
-        typeName: 'PDF',
-        title: '보험금 청구서',
-        text: '삼성화재 보험금 청구서 PDF 파일입니다.'
-      };
+    var sel = selectedInsurers();
+    if(!sel.length) throw new Error('보험사를 먼저 선택해 주세요.');
+    var files = [];
+    for(var i = 0; i < sel.length; i++){
+      var ins = sel[i];
+      var c = await buildInsurerPdf(ins.id, false);
+      if(!c || !c.built || !c.blob) throw new Error(ins.name + ' 공식 청구서 PDF를 만들지 못했습니다.');
+      files.push(new File([c.blob], c.built.fileName, { type: 'application/pdf' }));
     }
-
-    var blob = await buildSummaryBlob();
-    var safeName = (state.fields.name || '고객').replace(/\s+/g, '');
-    var fname = '보험금_청구서_합본_' + safeName + '_' + dateStamp() + '.png';
     return {
-      file: new File([blob], fname, { type: 'image/png' }),
-      typeName: '요약 이미지',
-      title: '보험금 청구서 요약',
-      text: '보험금 청구서 요약 이미지입니다.'
+      files: files,
+      typeName: 'PDF',
+      title: '보험금 청구서',
+      text: sel.length === 1
+        ? (sel[0].name + ' 보험금 청구서 PDF 파일입니다.')
+        : ('보험금 청구서 PDF ' + files.length + '개 (' + sel.map(function(i){ return i.name; }).join(', ') + ')')
     };
   }
 
@@ -2041,43 +2201,39 @@
     if(shareBusy) return;
     shareBusy = true;
     var btn = $('btnDeliver');
-    var isPdf = state.insurers.has('samsung');
     btn.disabled = true;
-    btn.textContent = isPdf ? '공유할 PDF 준비 중…' : '공유할 이미지 준비 중…';
+    btn.textContent = '공유할 PDF 준비 중…';
     clearMsg('deliverStatus');
 
     try {
       var payload = await buildSharePayload();
-      btn.textContent = isPdf ? '카톡·공유로 PDF 보내기' : '카톡·공유로 요약 이미지 보내기';
+      btn.textContent = '카톡·공유로 PDF 보내기';
 
-      if(canShareFile(payload.file)){
+      if(canShareFiles(payload.files)){
         try {
-          await navigator.share({ title: payload.title, text: payload.text, files: [payload.file] });
-          setMsg('deliverStatus', '공유 시트에서 ' + payload.typeName + ' 전달을 마쳤습니다. 파일명: ' + payload.file.name, 'ok');
-          toast(payload.typeName + ' 공유를 마쳤습니다');
+          await navigator.share({ title: payload.title, text: payload.text, files: payload.files });
+          setMsg('deliverStatus', '공유 시트에서 PDF ' + payload.files.length + '개 전달을 마쳤습니다. ' + payload.files.map(function(f){ return f.name; }).join(', '), 'ok');
+          toast('PDF 공유를 마쳤습니다');
         } catch(err){
           if(isShareAbort(err)){
             setMsg('deliverStatus', '공유를 취소했습니다.', 'info');
           } else if(err && err.name === 'NotAllowedError'){
-            downloadBlob(payload.file, payload.file.name);
-            setMsg('deliverStatus', '공유 시트를 바로 열지 못해 ' + payload.typeName + ' 파일을 내려받았습니다. [카톡·공유로 ' + (isPdf ? 'PDF' : '요약 이미지') + ' 보내기]를 한 번 더 누르면 공유 시트가 열립니다.', 'info');
+            payload.files.forEach(function(f, i){ setTimeout(function(){ downloadBlob(f, f.name); }, i * 350); });
+            setMsg('deliverStatus', '공유 시트를 바로 열지 못해 PDF ' + payload.files.length + '개를 내려받았습니다. [카톡·공유로 PDF 보내기]를 한 번 더 누르면 공유 시트가 열립니다.', 'info');
           } else {
             setMsg('deliverStatus', '공유를 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.', 'err');
           }
         }
       } else {
-        downloadBlob(payload.file, payload.file.name);
-        var guide = isPdf
-          ? '이 브라우저에서는 바로 공유가 지원되지 않아 PDF 파일을 먼저 내려받았습니다. 카카오톡 대화방에 내려받은 파일을 올려 보내주세요.'
-          : '이 브라우저에서는 바로 공유가 지원되지 않아 요약 이미지 파일을 먼저 내려받았습니다. 카카오톡 대화방에 내려받은 파일을 올려 보내주세요.';
-        setMsg('deliverStatus', guide, 'info');
-        toast((isPdf ? 'PDF' : '요약 이미지') + ' 파일을 내려받았습니다');
+        payload.files.forEach(function(f, i){ setTimeout(function(){ downloadBlob(f, f.name); }, i * 350); });
+        setMsg('deliverStatus', '이 브라우저에서는 바로 공유가 지원되지 않아 PDF ' + payload.files.length + '개를 먼저 내려받았습니다. 카카오톡 대화방에 내려받은 파일을 올려 보내주세요.', 'info');
+        toast('PDF ' + payload.files.length + '개를 내려받았습니다');
       }
     } catch(err){
-      setMsg('deliverStatus', '공유할 ' + (isPdf ? 'PDF' : '요약 이미지') + '를 준비하지 못했습니다. ' + (err && err.message ? err.message : '다시 시도해 주세요.'), 'err');
+      setMsg('deliverStatus', '공유할 PDF를 준비하지 못했습니다. ' + (err && err.message ? err.message : '다시 시도해 주세요.'), 'err');
     } finally {
       btn.disabled = false;
-      btn.textContent = state.insurers.has('samsung') ? '카톡·공유로 PDF 보내기' : '카톡·공유로 요약 이미지 보내기';
+      btn.textContent = '카톡·공유로 PDF 보내기';
       shareBusy = false;
     }
   });
@@ -2104,8 +2260,7 @@
       return;
     }
 
-    var sendEach = pagesPerInsurer();
-    var sendPages = sel.length * sendEach;
+    var sendPages = totalPages();
     var sendCost = sendPages * COST_PER_PAGE;
     state.sending = true;
     var gen = ++sendGen;
@@ -2167,7 +2322,7 @@
       t.setAttribute('aria-selected', t.dataset.mode === m ? 'true' : 'false');
     });
     $('modeNote').textContent = m === '1'
-      ? '1안은 고객 폰 안에서만 청구서를 조립해 PDF·이미지로 저장하거나 카카오톡·공유 시트로 설계사에게 바로 전달한 뒤 PC팩스로 0원 발송하는 방식입니다. 4단계에서 [지사 담당 설계사에게 바로 접수하기]로 바로 보낼 수도 있습니다.'
+      ? '1안은 고객 폰 안에서만 청구서를 조립해 보험사별 공식 청구서 PDF로 저장하거나 카카오톡·공유 시트로 설계사에게 바로 전달한 뒤 PC팩스로 0원 발송하는 방식입니다. 4단계에서 [지사 담당 설계사에게 바로 접수하기]로 바로 보낼 수 있습니다.'
       : (m === '2'
         ? '2안은 직원 전용 · 팩스 API 연동 전 시연 모드입니다. 실제 유료 팩스 API를 연결하기 전까지는 버튼을 눌러도 실제 팩스가 전송되지 않으며, 페이지 수 기준 1장당 약 50원(예: 10장 약 500원)의 비용 구조를 미리 체험하는 화면입니다.'
         : '직원 전용 · 접수된 청구함입니다. 고객이 보낸 청구서를 확인하고 PDF 내려받기·처리 완료·삭제를 할 수 있습니다.');
@@ -2188,8 +2343,10 @@
       b.setAttribute('aria-pressed', b.dataset.type === 'disease' ? 'true' : 'false');
     });
 
-    state.insurers = new Set(['samsung','hyundai','db']);
+    state.insurers = new Set(['samsungfire','hyundai','db']);
+    state.insCat = 'all';
     $('insSearch').value = '';
+    renderInsCats();
     renderInsurers();
 
     state.minor = false;
@@ -2364,6 +2521,127 @@
   /* ------------------------------------------------------------------ */
   /* 접수 카드 📠 팩스 보내기 (시연 — 실제 유료 팩스 API 연동 전)        */
   /* ------------------------------------------------------------------ */
+  /* 접수 건에 저장된 PDF 파일 목록.
+     · 1개사(기존 홍길동 건 등): pdf_path/pdf_name 이 그냥 문자열 → 1개 파일로 읽음 (하위 호환)
+     · 여러 보험사: pdf_path/pdf_name 이 JSON 배열 → 보험사별 파일 목록으로 파싱
+       [{insurer, path, name, size}] 또는 짧은 키 [{i,p,n,s}] / [{i,p,s}] 모두 읽습니다. */
+  function parseJsonArr(v){
+    if(Array.isArray(v)) return v;
+    var str = String(v || '').trim();
+    if(!str || str.charAt(0) !== '[') return null;
+    try { var arr = JSON.parse(str); return Array.isArray(arr) ? arr : null; } catch(e){ return null; }
+  }
+  function defaultClaimFileName(insurer, applicant, iso){
+    var d = iso ? new Date(iso) : new Date();
+    if(isNaN(d.getTime())) d = new Date();
+    function p(n){ return n < 10 ? '0' + n : '' + n; }
+    var stamp = '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
+    return (insurer || '보험사') + '_보험금청구서_' + String(applicant || '고객').replace(/\s+/g, '') + '_' + stamp + '.pdf';
+  }
+  function insurerFromFileName(name){
+    var nm = String(name || '');
+    for(var i = 0; i < INSURERS.length; i++){
+      if(nm.indexOf(INSURERS[i].name) === 0) return INSURERS[i].name;
+    }
+    for(var j = 0; j < INSURERS.length; j++){
+      if(INSURERS[j].short && nm.indexOf(INSURERS[j].short) === 0) return INSURERS[j].name;
+    }
+    return '';
+  }
+  function ciFilesOf(item){
+    var rawPath = String((item && item.pdf_path) || '').trim();
+    var rawName = String((item && item.pdf_name) || '').trim();
+    var paths = null, names = null;
+    if(rawPath.charAt(0) === '[' || rawPath.charAt(0) === '{'){
+      try { paths = JSON.parse(rawPath); } catch(e){ paths = null; }
+    }
+    if(rawName.charAt(0) === '['){
+      try { var nj = JSON.parse(rawName); if(Array.isArray(nj)) names = nj; } catch(e){ names = null; }
+    }
+    if(paths && !Array.isArray(paths) && paths.p && Array.isArray(paths.p)){
+      /* 병렬 배열 형식 {i:[...], p:[...], s:[...]} */
+      paths = paths.p.map(function(pp, i){
+        return { i: (paths.i && paths.i[i]) || '', p: pp, s: (paths.s && paths.s[i]) || 0 };
+      });
+    }
+    if(Array.isArray(paths) && paths.length){
+      var files = paths.map(function(p, i){
+        if(Array.isArray(p)) return { insurer: p[0] || '', path: p[1] || '', name: p[2] || '', size: +(p[3] || 0) };
+        var ins = p.insurer || p.i || '';
+        var nm = p.name || p.n || '';
+        var sz = p.size != null ? p.size : (p.s != null ? p.s : 0);
+        if(!nm && names && names[i]) nm = String(names[i]);
+        if(!nm) nm = defaultClaimFileName(ins, item && item.applicant_name, item && item.created_at);
+        if(nm && !/\.pdf$/i.test(nm) && !/\.png$/i.test(nm)) nm += '.pdf';
+        return { insurer: ins, path: p.path || p.p || '', name: nm, size: +sz || 0 };
+      }).filter(function(f){ return !!f.path; });
+      if(files.length){
+        return { multi: files.length > 1, files: files };
+      }
+    }
+    return {
+      multi: false,
+      files: [{ insurer: insurerFromFileName(item && item.pdf_name), path: rawPath, name: rawName, size: +(item && item.pdf_size) || 0 }]
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 접수 카드 📠 팩스 보내기 (시연 — 실제 유료 팩스 API 연동 전)        */
+  /* ------------------------------------------------------------------ */
+  /* 접수 건에 저장된 PDF 파일 목록.
+     · 1개사(기존 홍길동 건 등): pdf_path/pdf_name 이 그냥 문자열 → 1개 파일로 읽음 (하위 호환)
+     · 여러 보험사: pdf_path/pdf_name 이 JSON 배열 → 보험사별 파일 목록으로 파싱
+       [{insurer, path, name, size}] 또는 짧은 키 [{i,p,n,s}] / [{i,p,s}] 모두 읽습니다. */
+  function parseJsonArr(v){
+    if(Array.isArray(v)) return v;
+    var str = String(v || '').trim();
+    if(!str || str.charAt(0) !== '[') return null;
+    try { var arr = JSON.parse(str); return Array.isArray(arr) ? arr : null; } catch(e){ return null; }
+  }
+  function defaultClaimFileName(insurer, applicant, iso){
+    var d = iso ? new Date(iso) : new Date();
+    if(isNaN(d.getTime())) d = new Date();
+    function p(n){ return n < 10 ? '0' + n : '' + n; }
+    var stamp = '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
+    return (insurer || '보험사') + '_보험금청구서_' + String(applicant || '고객').replace(/\s+/g, '') + '_' + stamp + '.pdf';
+  }
+  function insurerFromFileName(name){
+    var nm = String(name || '');
+    for(var i = 0; i < INSURERS.length; i++){
+      if(nm.indexOf(INSURERS[i].name) === 0) return INSURERS[i].name;
+    }
+    for(var j = 0; j < INSURERS.length; j++){
+      if(INSURERS[j].short && nm.indexOf(INSURERS[j].short) === 0) return INSURERS[j].name;
+    }
+    return '';
+  }
+  function ciFilesOf(item){
+    var paths = parseJsonArr(item && item.pdf_path);
+    var names = parseJsonArr(item && item.pdf_name);
+    if(paths && paths.length){
+      var files = paths.map(function(p, i){
+        if(Array.isArray(p)) return { insurer: p[0] || '', path: p[1] || '', name: p[2] || '', size: +(p[3] || 0) };
+        var ins = p.insurer || p.i || '';
+        var nm = p.name || p.n || '';
+        var sz = p.size != null ? p.size : (p.s != null ? p.s : 0);
+        if(!nm && names && names[i]) nm = String(names[i]);
+        if(!nm) nm = defaultClaimFileName(ins, item && item.applicant_name, item && item.created_at);
+        if(nm && !/\.pdf$/i.test(nm) && !/\.png$/i.test(nm)) nm += '.pdf';
+        return { insurer: ins, path: p.path || p.p || '', name: nm, size: +sz || 0 };
+      }).filter(function(f){ return !!f.path; });
+      if(files.length){
+        return { multi: files.length > 1 || paths.some(function(p){ return !Array.isArray(p) && (p.path || p.p) !== undefined; }), files: files };
+      }
+    }
+    return {
+      multi: false,
+      files: [{ insurer: insurerFromFileName(item && item.pdf_name), path: (item && item.pdf_path) || '', name: (item && item.pdf_name) || '', size: +(item && item.pdf_size) || 0 }]
+    };
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 접수 카드 📠 팩스 보내기 (시연 — 실제 유료 팩스 API 연동 전)        */
+  /* ------------------------------------------------------------------ */
   function faxInsurersOf(item){
     var names = String((item && item.insurer_names) || '').split(',').map(function(s){ return s.trim(); }).filter(Boolean);
     var out = [];
@@ -2372,44 +2650,50 @@
       for(var i = 0; i < INSURERS.length; i++){ if(INSURERS[i].name === nm){ ins = INSURERS[i]; break; } }
       if(!ins){ for(var j = 0; j < INSURERS.length; j++){ if(nm.indexOf(INSURERS[j].name) >= 0 || INSURERS[j].name.indexOf(nm) >= 0){ ins = INSURERS[j]; break; } } }
       if(ins){
-        out.push({ name: ins.name, variableFax: !!ins.variableFax, fax: ins.variableFax ? '' : (ins.fax || ''), callCenter: ins.callCenter || '' });
+        out.push({ name: ins.name, variableFax: !!ins.variableFax, noFax: !!ins.noFax, fax: (ins.variableFax || ins.noFax) ? '' : (ins.fax || ''), callCenter: ins.callCenter || '', faxNote: ins.faxNote || '' });
       } else {
-        out.push({ name: nm, variableFax: false, fax: '', callCenter: '', unknown: true });
+        out.push({ name: nm, variableFax: false, noFax: false, fax: '', callCenter: '', unknown: true });
       }
     });
-    if(!out.length) out.push({ name: '보험사 미지정', variableFax: false, fax: '', callCenter: '', unknown: true });
+    if(!out.length) out.push({ name: '보험사 미지정', variableFax: false, noFax: false, fax: '', callCenter: '', unknown: true });
     return out;
   }
 
-  /* PDF 실제 쪽수를 읽어 예상 장수로 삼습니다(pdfjs). PNG 요약본은 1장, 실패 시 파일 크기로 추정 */
+  /* 접수된 PDF 파일들의 실제 쪽수를 읽어 합산합니다(pdfjs). 이미지 요약본은 1장, 실패 시 파일 크기로 추정 */
   async function loadFaxPages(item){
     if(!item || !item.id) return 1;
     if(state.ci.faxPages[item.id]) return state.ci.faxPages[item.id];
-    var name = String(item.pdf_name || '').toLowerCase();
-    if(!/\.pdf$/.test(name) && !/\.pdf/.test(String(item.pdf_path || '').toLowerCase())){
-      state.ci.faxPages[item.id] = 1;
-      return 1;
-    }
-    var est = Math.max(1, Math.round((item.pdf_size || 0) / 150000));
-    if(!window.pdfjsLib){
-      state.ci.faxPages[item.id] = est;
-      return est;
-    }
-    try{
-      if(window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc){
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+    var info = ciFilesOf(item);
+    var files = (info.files && info.files.length) ? info.files : [{ insurer:'', path:item.pdf_path || '', name:item.pdf_name || '', size:item.pdf_size || 0 }];
+    var detail = [];
+    var total = 0;
+    for(var i = 0; i < files.length; i++){
+      var f = files[i];
+      var nm = String(f.name || f.path || '').toLowerCase();
+      var pages = 1;
+      if(/\.pdf/.test(nm)){
+        var est = Math.max(1, Math.round((f.size || (files.length === 1 ? item.pdf_size : 0) || 0) / 150000));
+        pages = est;
+        try{
+          if(!window.pdfjsLib) throw new Error('pdfjs 없음');
+          if(window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc){
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+          }
+          var got = await DB.getClaimPdfUrl(item, f);
+          var doc = await window.pdfjsLib.getDocument({ url: got.url }).promise;
+          pages = (doc && doc.numPages) || est;
+          try{ doc.destroy(); }catch(e){}
+          if(got.revoke) setTimeout(function(){ try{ URL.revokeObjectURL(got.url); }catch(e){} }, 2000);
+        }catch(err){ pages = est; }
       }
-      var got = await DB.getClaimPdfUrl(item);
-      var doc = await window.pdfjsLib.getDocument({ url: got.url }).promise;
-      var n = (doc && doc.numPages) || est;
-      try{ doc.destroy(); }catch(e){}
-      if(got.revoke) setTimeout(function(){ try{ URL.revokeObjectURL(got.url); }catch(e){} }, 2000);
-      state.ci.faxPages[item.id] = n;
-      return n;
-    }catch(err){
-      state.ci.faxPages[item.id] = est;
-      return est;
+      var label = f.insurer || insurerFromFileName(f.name) || '';
+      detail.push({ insurer: label, pages: pages, name: f.name || '' });
+      total += pages;
     }
+    state.ci.faxDetail = state.ci.faxDetail || {};
+    state.ci.faxDetail[item.id] = detail;
+    state.ci.faxPages[item.id] = total;
+    return total;
   }
 
   function openFaxPanel(id){
@@ -2433,7 +2717,7 @@
     state.ci.faxBusy = true; renderClaimInbox();
     var pages = await loadFaxPages(item);
     var ins = faxInsurersOf(item);
-    var totalPages = pages * ins.length;
+    var totalPages = pages;
     await wait(900);   // 시연 연출용 잠시 대기
     if(!state.staff) return;
     state.ci.faxResult[id] = { at: new Date().toISOString(), pages: pages, totalPages: totalPages, cost: totalPages * COST_PER_PAGE, insurers: ins };
@@ -2470,15 +2754,20 @@
     }
     var ins = faxInsurersOf(x);
     var pages = state.ci.faxPages[x.id];
+    var detail = (state.ci.faxDetail || {})[x.id] || [];
     var busy = !!state.ci.faxBusy;
     var listHtml = ins.map(function(g){
-      var line = g.variableFax
-        ? '1회용 팩스 · 콜센터 ' + esc(g.callCenter || '') + ' 발급 필요(시연에서는 자동 발급 처리)'
-        : (g.fax ? g.fax : '팩스번호 확인 필요');
+      var line;
+      if(g.noFax) line = '팩스 없음 · 콜센터 ' + esc(g.callCenter) + ' (카톡 채널·실손24 접수 · 시연에서는 자동 접수 처리)';
+      else if(g.variableFax) line = '1회용 팩스 · 콜센터 ' + esc(g.callCenter || '') + ' 발급 필요(시연에서는 자동 발급 처리)';
+      else line = g.fax ? g.fax : '팩스번호 확인 필요';
       return '<li><b>' + esc(g.name) + '</b><span>' + line + '</span></li>';
     }).join('');
+    var brk = (detail.length > 1)
+      ? (' (' + detail.map(function(d){ return esc(d.insurer || '파일') + ' ' + d.pages + '장'; }).join(' + ') + ')')
+      : '';
     var calc = pages
-      ? ('예상 ' + pages + '장 × 보험사 ' + ins.length + '곳 = 총 ' + (pages * ins.length) + '장 · 1장당 50원 · 예상 ' + ((pages * ins.length * COST_PER_PAGE).toLocaleString('ko-KR')) + '원')
+      ? ('예상 총 ' + pages + '장' + brk + ' · 1장당 50원 · 예상 ' + ((pages * COST_PER_PAGE).toLocaleString('ko-KR')) + '원')
       : '예상 장수 확인 중…';
     return '<div class="ci-fax" data-ci-fax-panel="' + esc(x.id) + '">' +
       '<p class="ci-fax-title"><b>📠 팩스 보내기 (시연)</b></p>' +
@@ -2496,6 +2785,10 @@
   function ciFaxDirHtml(x){
     var ins = faxInsurersOf(x);
     var rows = ins.map(function(g){
+      if(g.noFax){
+        return '<div class="ci-faxdir-row"><b class="ci-faxdir-name">' + esc(g.name) + '</b><span class="ci-faxdir-num">팩스 없음 · 콜센터 ' + esc(g.callCenter) + '</span>' +
+          (g.callCenter ? '<button type="button" class="ci-copy" data-ci-copy="' + esc(digits(g.callCenter)) + '" data-ci-copy-label="번호 복사" title="콜센터 번호를 복사">번호 복사</button>' : '') + '</div>';
+      }
       if(g.variableFax){
         if(!g.callCenter) return '<div class="ci-faxdir-row"><b class="ci-faxdir-name">' + esc(g.name) + '</b><span class="ci-faxdir-num">1회용 팩스 · 콜센터 확인 필요</span></div>';
         return '<div class="ci-faxdir-row"><b class="ci-faxdir-name">' + esc(g.name) + '</b><span class="ci-faxdir-num">콜센터 ' + esc(g.callCenter) + '</span>' +
@@ -2538,6 +2831,23 @@
     var agLabel = ag ? ag.label : ((x.agent_name && x.agent_name.indexOf('지정 없음') < 0) ? x.agent_name : '지정 없음 (지사 공통)');
     var dis = busy ? ' disabled' : '';
     var faxRes = state.ci.faxResult[x.id];
+    var info = ciFilesOf(x);
+    var files = info.files || [];
+    var multi = files.length > 1;
+    var totalSize = files.reduce(function(n, f){ return n + (f.size || 0); }, 0) || x.pdf_size || 0;
+    var pdfBtns;
+    if(multi){
+      pdfBtns = '<div class="ci-pdf-row">' + files.map(function(f, i){
+        var lbl = f.insurer || insurerFromFileName(f.name) || ('파일 ' + (i + 1));
+        return '<button type="button" class="ci-btn primary ci-pdf-btn" data-ci-pdf="' + esc(x.id) + '" data-ci-pdf-idx="' + i + '"' + dis + ' title="' + esc(f.name || '') + '">📄 ' + esc(lbl) + ' PDF</button>';
+      }).join('') + '</div>';
+    } else {
+      pdfBtns = '<button type="button" class="ci-btn primary" data-ci-pdf="' + esc(x.id) + '"' + dis + '>📄 PDF 내려받기</button>';
+    }
+    var knownPages = (state.ci.faxPages || {})[x.id] || 0;
+    var fileLine = multi
+      ? ('보험사별 공식 청구서 PDF ' + files.length + '개' + (knownPages ? ' · 총 ' + knownPages + '쪽' : '') + ' · ' + esc(fmtSize(totalSize)) + ' · ' + esc(files.map(function(f){ return f.insurer || insurerFromFileName(f.name) || 'PDF'; }).join(' / ')))
+      : (esc(x.pdf_name || '청구서') + (totalSize ? ' · ' + esc(fmtSize(totalSize)) : ''));
     return '<article class="ci-card' + (done ? ' done' : '') + '" data-ci-id="' + esc(x.id) + '">' +
       '<div class="ci-card-top">' +
         '<span class="ci-agent-badge">👤 담당: ' + esc(agLabel) + '</span>' +
@@ -2550,17 +2860,17 @@
       '</div>' +
       '<p class="ci-line"><span>보험사</span> ' + esc(x.insurer_names || '-') + '</p>' +
       ciFaxDirHtml(x) +
-      '<p class="ci-line"><span>파일</span> ' + esc(x.pdf_name || '청구서') + (x.pdf_size ? ' · ' + esc(fmtSize(x.pdf_size)) : '') + '</p>' +
+      '<p class="ci-line"><span>파일</span> ' + fileLine + '</p>' +
       (faxRes ? '<p class="ci-line ci-fax-line"><span>팩스</span> 발송 접수 완료(시연 · 실제 API 연동 전) · ' + esc(fmtKst(faxRes.at)) + '</p>' : '') +
       '<div class="ci-actions">' +
-        '<button type="button" class="ci-btn primary" data-ci-pdf="' + esc(x.id) + '"' + dis + '>📄 PDF 내려받기</button>' +
+        pdfBtns +
         '<button type="button" class="ci-btn fax" data-ci-fax="' + esc(x.id) + '"' + dis + '>📠 팩스 보내기(시연)</button>' +
         '<button type="button" class="ci-btn" data-ci-toggle="' + esc(x.id) + '"' + dis + '>' + (done ? '대기 되돌리기' : '처리 완료') + '</button>' +
         '<button type="button" class="ci-btn danger" data-ci-del="' + esc(x.id) + '"' + dis + '>삭제</button>' +
       '</div>' +
       (confirming
         ? '<div class="ci-confirm">' +
-            '<p><b>이 접수를 삭제할까요?</b><br>보관된 청구서 파일과 접수 기록이 함께 삭제되며 되돌릴 수 없습니다.</p>' +
+            '<p><b>이 접수를 삭제할까요?</b><br>보관된 청구서 파일' + (multi ? ' ' + files.length + '개' : '') + '과 접수 기록이 함께 삭제되며 되돌릴 수 없습니다.</p>' +
             '<div class="ci-confirm-acts">' +
               '<button type="button" class="ci-btn danger" data-ci-del-ok="' + esc(x.id) + '"' + dis + '>삭제 확인</button>' +
               '<button type="button" class="ci-btn" data-ci-del-cancel="' + esc(x.id) + '">취소</button>' +
@@ -2649,21 +2959,25 @@
 
   function ciFind(id){ return (state.ci.items || []).filter(function(x){ return x.id === id; })[0] || null; }
 
-  async function handleClaimPdf(id){
+  async function handleClaimPdf(id, idx){
     var item = ciFind(id);
     if(!item || state.ci.busyId) return;
     state.ci.busyId = id; renderClaimInbox();
     try {
-      var got = await DB.getClaimPdfUrl(item);
+      var info = ciFilesOf(item);
+      var files = info.files || [];
+      var f = (idx != null && files[idx]) ? files[idx] : (files[0] || null);
+      var sub = (files.length > 1 && f) ? f : null;
+      var got = await DB.getClaimPdfUrl(item, sub);
       var a = document.createElement('a');
       a.href = got.url;
-      a.download = got.fileName || item.pdf_name || 'claim.pdf';
+      a.download = got.fileName || (f && f.name) || item.pdf_name || 'claim.pdf';
       a.rel = 'noopener';
       document.body.appendChild(a);
       a.click();
       a.remove();
       if(got.revoke) setTimeout(function(){ try { URL.revokeObjectURL(got.url); } catch(e) {} }, 8000);
-      toast('청구서 PDF를 내려받습니다.');
+      toast((sub && sub.insurer ? sub.insurer + ' ' : '') + '청구서 PDF를 내려받습니다.');
     } catch(err){
       console.error('[claim inbox] PDF 내려받기 실패', err);
       toast('PDF를 내려받지 못했습니다. ' + ((err && err.message) || ''), 'err');
@@ -2717,7 +3031,7 @@
     if((b = t.closest('[data-ci-scope]'))){ state.ci.scope = b.dataset.ciScope === 'mine' ? 'mine' : 'all'; state.ci.confirmId = null; renderClaimInbox(); return; }
     if((b = t.closest('[data-ci-statusf]'))){ state.ci.status = b.dataset.ciStatusf || 'all'; state.ci.confirmId = null; renderClaimInbox(); return; }
     if(t.closest('#ciRefresh') || t.closest('#ciRefreshRetry')){ loadClaimInbox(true); return; }
-    if((b = t.closest('[data-ci-pdf]'))){ handleClaimPdf(b.dataset.ciPdf); return; }
+    if((b = t.closest('[data-ci-pdf]'))){ handleClaimPdf(b.dataset.ciPdf, b.dataset.ciPdfIdx != null ? Number(b.dataset.ciPdfIdx) : null); return; }
     if((b = t.closest('[data-ci-copy]'))){ handleCiCopy(b); return; }
     if((b = t.closest('[data-ci-fax]'))){ openFaxPanel(b.dataset.ciFax); return; }
     if((b = t.closest('[data-ci-fax-close]'))){ if(state.ci.faxBusy) return; state.ci.faxId = null; renderClaimInbox(); return; }
@@ -2748,7 +3062,7 @@
       state.ci.loading = false;
       state.ci.error = ''; state.ci.errorKind = '';
       state.ci.confirmId = null; state.ci.busyId = '';
-      state.ci.faxId = null; state.ci.faxBusy = false; state.ci.faxPages = {}; state.ci.faxResult = {};
+      state.ci.faxId = null; state.ci.faxBusy = false; state.ci.faxPages = {}; state.ci.faxDetail = {}; state.ci.faxResult = {};
       state.ci.scope = 'all'; state.ci.status = 'all';
       var inboxBox = $('claimInbox');
       if(inboxBox) inboxBox.innerHTML = '';
@@ -2778,6 +3092,7 @@
   setStaff(false);
   paintSigBlank();
   paintBenSigBlank();
+  renderInsCats();
   renderInsurers();
   renderFileList();
   syncSpecialUi();
