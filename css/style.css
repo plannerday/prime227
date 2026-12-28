@@ -63,6 +63,7 @@ img{max-width:100%;display:block;}
 .nav button.on:after{content:'';position:absolute;left:0;right:0;bottom:-2px;height:2px;background:var(--gold);}
 .hd-r{margin-left:auto;display:flex;flex-direction:column;align-items:flex-end;gap:5px;flex:none;}
 .hd-row{display:flex;align-items:center;gap:7px;}
+.hd-brk{display:none;}
 .btn-login{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 15px;border:1px solid #D8CDB6;
      border-radius:3px;font-size:13.5px;font-weight:600;color:var(--navy);letter-spacing:-.2px;background:#fff;white-space:nowrap;}
 .btn-login:hover{background:#FBF6EA;border-color:var(--gold);}
@@ -75,6 +76,11 @@ img{max-width:100%;display:block;}
 .btn-write{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 13px;border-radius:3px;
    background:linear-gradient(180deg,#CBAE76,#B99A5D);color:#20180A;font-size:13px;font-weight:700;letter-spacing:-.2px;white-space:nowrap;}
 .btn-write:hover{filter:brightness(1.04);}
+/* 직원 전용(대외비) 바로가기 — 헤더에서 가장 눈에 띄는 네이비·금색 버튼 */
+.btn-pvt{display:inline-flex;align-items:center;gap:4px;height:34px;padding:0 11px;border:1px solid #0B2035;border-radius:3px;
+   background:linear-gradient(180deg,#173451,#0B2035);color:#F6E7C6;font-size:12.5px;font-weight:700;letter-spacing:-.2px;
+   white-space:nowrap;box-shadow:0 0 0 2px rgba(194,164,105,.35);}
+.btn-pvt:hover{background:linear-gradient(180deg,#1D3E5E,#122A40);color:#FFF4DC;}
 .btn-write svg{width:11px;height:11px;stroke:#20180A;stroke-width:2;fill:none;}
 .btn-ghost{height:34px;padding:0 11px;border:1px solid #D8CDB6;border-radius:3px;background:#fff;
    font-size:12.5px;font-weight:600;color:var(--body);letter-spacing:-.2px;white-space:nowrap;}
@@ -121,8 +127,9 @@ img{max-width:100%;display:block;}
 .tab:hover{border-color:rgba(194,164,105,.6);color:#F2E7CE;}
 .tab.on{background:rgba(194,164,105,.94);border-color:transparent;color:#1B1408;font-weight:700;}
 .tab em{font-style:normal;font-size:11.5px;opacity:.72;font-weight:600;}
-.tab.locked{border-style:dashed;border-color:rgba(194,164,105,.45);color:#E4D5B4;}
-.tab.locked.on{background:linear-gradient(180deg,#D3B781,#B99A5D);color:#20180A;}
+.tab.locked{border:1px solid rgba(194,164,105,.85);background:rgba(194,164,105,.16);color:#F6E7C6;font-weight:700;box-shadow:0 0 0 2px rgba(194,164,105,.16);}
+.tab.locked:hover{border-color:#E3CDA1;color:#FFF4DC;}
+.tab.locked.on{background:linear-gradient(180deg,#EAD6AB,#C2A469);border-color:transparent;color:#20180A;box-shadow:0 0 0 2px rgba(194,164,105,.4);}
 
 .hero-r{border-left:1px solid rgba(194,164,105,.22);padding-left:30px;display:flex;flex-direction:column;justify-content:center;gap:15px;}
 .stat{display:flex;align-items:baseline;justify-content:space-between;gap:10px;}
@@ -867,7 +874,9 @@ img{max-width:100%;display:block;}
   /* 헤더 버튼이 5개(📥 접수함·문의함·글쓰기·설정·로그아웃)가 되어 좁은 화면에서는 줄바꿈으로 넘침 방지 */
   .hd-r{max-width:100%;min-width:0;}
   .hd-user{gap:4px;flex-wrap:wrap;justify-content:flex-end;row-gap:6px;}
+  .hd-brk{display:block;flex-basis:100%;height:0;}
   .btn-ghost{padding:0 5px;font-size:12px;}
+  .btn-pvt{padding:0 6px;font-size:12px;}
   .btn-write{padding:0 7px;font-size:12px;}
   .hd-who .role-hide{display:none;}
 }
@@ -1464,8 +1473,9 @@ body[data-view="board"] .board{padding-top:26px;}
 .btools .tab{color:var(--body);border-color:#DDD2BC;background:#fff;}
 .btools .tab:hover{border-color:var(--gold);color:var(--navy);}
 .btools .tab.on{background:var(--navy);border-color:var(--navy);color:#F7EFDD;}
-.btools .tab.locked{border-style:dashed;border-color:#C9B589;color:#7A6535;}
-.btools .tab.locked.on{background:linear-gradient(180deg,#D3B781,#B99A5D);border-color:transparent;color:#20180A;}
+.btools .tab.locked{border:1px solid #C2A469;border-style:solid;background:#FFF7E4;color:#6B4E16;font-weight:700;box-shadow:0 0 0 2px rgba(194,164,105,.2);}
+.btools .tab.locked:hover{border-color:#B99A5D;color:#4A3510;background:#FBF0D6;}
+.btools .tab.locked.on{background:linear-gradient(180deg,#D3B781,#B99A5D);border-color:#B99A5D;color:#20180A;box-shadow:0 0 0 2px rgba(194,164,105,.45);}
 .bsearch{display:flex;align-items:center;border:1px solid var(--line);background:#fff;border-radius:4px;overflow:hidden;margin-left:auto;}
 .bsearch:focus-within{border-color:var(--gold);}
 .bsearch input{width:200px;height:34px;padding:0 11px;border:0;font-size:13px;color:var(--ink);background:transparent;outline:none;}

@@ -401,8 +401,10 @@
       area.innerHTML = `
         <div class="hd-row hd-user">
           <span class="hd-who"><span class="role-hide">${esc(s.name || '직원')}</span><em>${esc(DB.roleLabel(role))}</em></span>
+          <button class="btn-pvt" id="staffBoardBtn" type="button" title="직원 전용(대외비) 게시판으로 바로 가기" aria-label="직원 전용 대외비 게시판으로 바로 가기">🔒 대외비</button>
           <button class="btn-ghost btn-claiminbox" id="claimInboxBtn" type="button" aria-label="접수함${claimPending ? ' ' + claimPending + '건 대기' : ''}" title="고객이 보낸 간편청구 접수함">📥 접수함${claimPending ? ` <em>${claimPending}</em>` : ''}</button>
           <button class="btn-ghost btn-inbox" id="inboxBtn" type="button">문의함${pending ? ` <em>${pending}</em>` : ''}</button>
+          <span class="hd-brk" aria-hidden="true"></span>
           <button class="btn-write" id="writeBtn" type="button">${I.plus}글쓰기</button>
           ${DB.isManager() ? `<button class="btn-ghost" id="settingsBtn" type="button">설정</button>` : ''}
           <button class="btn-ghost" id="logoutBtn" type="button">로그아웃</button>
@@ -438,6 +440,14 @@
     showView('claim', { scroll: false });
     if (window.PRIME_CLAIM && typeof window.PRIME_CLAIM.setMode === 'function') window.PRIME_CLAIM.setMode('inbox');
     window.scrollTo(0, 0);
+  }
+
+  /* 헤더 🔒 대외비 클릭 → 게시판의 '🔒 직원 전용(대외비)' 탭으로 바로 이동 (직원 전용) */
+  function openStaffBoard() {
+    if (!DB.isStaff()) { openLogin(); return; }
+    state.category = 'private';
+    showView('board');
+    renderAll();
   }
 
   /* 간편청구(#claim) 화면의 1안/2안 분기.
@@ -578,6 +588,7 @@
       else if (e.target.closest('#logoutBtn')) doLogout();
       else if (e.target.closest('#inboxBtn')) showView('inquiry');
       else if (e.target.closest('#claimInboxBtn')) openClaimInbox();
+      else if (e.target.closest('#staffBoardBtn')) openStaffBoard();
     });
     /* 간편청구 접수함(claim-app.js)에서 목록이 바뀌면 헤더 접수함 배지를 맞춥니다 */
     document.addEventListener('p227:claim-pending', (e) => {
