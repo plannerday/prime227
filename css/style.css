@@ -864,9 +864,11 @@ img{max-width:100%;display:block;}
   .shead h2{white-space:normal;line-height:1.32;}
 }
 @media (max-width:420px){
-  .hd-user{gap:6px;}
-  .btn-ghost{padding:0 8px;font-size:12px;}
-  .btn-write{padding:0 10px;font-size:12.5px;}
+  /* 헤더 버튼이 5개(📥 접수함·문의함·글쓰기·설정·로그아웃)가 되어 좁은 화면에서는 줄바꿈으로 넘침 방지 */
+  .hd-r{max-width:100%;min-width:0;}
+  .hd-user{gap:4px;flex-wrap:wrap;justify-content:flex-end;row-gap:6px;}
+  .btn-ghost{padding:0 5px;font-size:12px;}
+  .btn-write{padding:0 7px;font-size:12px;}
   .hd-who .role-hide{display:none;}
 }
 @media (prefers-reduced-motion:reduce){
@@ -1319,7 +1321,7 @@ img{max-width:100%;display:block;}
 .iq-empty{padding:26px 10px;text-align:center;color:var(--muted);font-size:12.5px;line-height:1.8;border:1px dashed #DDD2BC;border-radius:4px;background:#fff;}
 .iq-empty b{display:block;font-size:14px;color:var(--navy);margin-bottom:3px;}
 .iq-note{margin-top:10px;font-size:11.5px;line-height:1.6;color:var(--faint);letter-spacing:-.08px;}
-.btn-inbox em{font-style:normal;display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;margin-left:3px;border-radius:8px;background:var(--gold);color:#20180A;font-size:10px;font-weight:700;line-height:1;}
+.btn-inbox em,.btn-claiminbox em{font-style:normal;display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;margin-left:3px;border-radius:8px;background:var(--gold);color:#20180A;font-size:10px;font-weight:700;line-height:1;}
 
 /* ----------------------------------------------------------------------
    2026-12-23 1분 간편 문의함 — 조회 비밀번호(4자리) + 비밀글 게시판 + 직원 답변

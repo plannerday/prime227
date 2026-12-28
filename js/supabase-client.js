@@ -866,6 +866,27 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       return data || [];
     },
 
+    /* 📥 접수함 헤더 배지용 — status='대기' 건수만 가볍게 셉니다(데모 모드 포함). 실패·미적용이면 0 */
+    async countPendingClaimSubmissions() {
+      if (this.mode === 'demo') {
+        try {
+          const list = store.read(K.claims, []);
+          return (Array.isArray(list) ? list : []).filter((x) => x && x.status !== '완료').length;
+        } catch (e) { return 0; }
+      }
+      if (!this.isStaff()) return 0;
+      try {
+        const { count, error } = await this.client.from('claim_submissions')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', '대기');
+        if (error) { console.warn('[claim pending] 대기 건수 조회 실패', error); return 0; }
+        return typeof count === 'number' ? count : 0;
+      } catch (e) {
+        console.warn('[claim pending] 대기 건수 조회 실패', e);
+        return 0;
+      }
+    },
+
     async updateClaimSubmissionStatus(id, status) {
       if (['대기', '완료'].indexOf(status) < 0) throw new Error('알 수 없는 처리 상태입니다.');
       if (this.mode === 'demo') {

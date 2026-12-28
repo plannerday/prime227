@@ -1978,10 +1978,21 @@
       state.ci.loading = false;
       if(state.mode === 'inbox') renderClaimInbox();
     }
+    notifyClaimPending();
     if(manualToast){
       if(state.ci.error) toast('접수함을 불러오지 못했습니다.', 'err');
       else toast('접수함을 새로고침했습니다.', 'ok');
     }
+  }
+
+  /* 헤더 📥 접수함 버튼 배지(대기 건수)를 app.js 에게 알려 줍니다 */
+  function claimPendingCount(){
+    return (state.ci.items || []).filter(function(x){ return x && x.status !== '완료'; }).length;
+  }
+  function notifyClaimPending(){
+    try {
+      document.dispatchEvent(new CustomEvent('p227:claim-pending', { detail: { count: state.staff ? claimPendingCount() : 0 } }));
+    } catch(e){ /* ignore */ }
   }
 
   function ciStatusLabel(s){ return s === '완료' ? '처리 완료' : '접수 대기'; }
@@ -2138,6 +2149,7 @@
       toast('상태를 바꾸지 못했습니다. ' + ((err && err.message) || ''), 'err');
     }
     state.ci.busyId = ''; renderClaimInbox();
+    notifyClaimPending();
   }
 
   async function handleClaimDelete(id){
@@ -2155,6 +2167,7 @@
       toast('삭제하지 못했습니다. ' + ((err && err.message) || ''), 'err');
     }
     state.ci.busyId = ''; renderClaimInbox();
+    notifyClaimPending();
   }
 
   $('claimInbox').addEventListener('click', function(e){
@@ -2194,6 +2207,7 @@
       state.ci.scope = 'all'; state.ci.status = 'all';
       var inboxBox = $('claimInbox');
       if(inboxBox) inboxBox.innerHTML = '';
+      notifyClaimPending();
     }
     qsa('.claim-staff-only').forEach(function(el){ el.hidden = !state.staff; });
     syncMyLinkUi();

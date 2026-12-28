@@ -111,6 +111,7 @@
     fq: { cat: '전체', q: '', open: null },   // 자주 묻는 보험 질문 10선
     cd: { key: null },  // 상황별 청구 서류 찾기 — 선택한 상황
     inquiries: [],      // 1분 간편 문의함 — 직원 로그인 시에만 로드
+    claimPending: 0,    // 📥 접수함(간편청구 claim_submissions) 대기 건수 — 헤더 버튼 배지
     iqFilter: 'all',    // 문의함 필터: all | 접수 | 답변완료
     iqLoadError: '',
     iqPublic: [],       // 🔒 최근 상담 문의 내역 — 누구나 보는 마스킹된 목록(id·topic·masked_nickname·status·created_at만)
@@ -316,7 +317,7 @@
   async function reloadData() {
     /* 설정·직원·작성자·게시글(+직원이면 문의함, 누구나 공개 비밀글 목록)을 한 번에 요청해
        첫 화면이 느려지지 않게 합니다 */
-    const [settings, banner, all, posts, inquiries, pubInquiries] = await Promise.all([
+    const [settings, banner, all, posts, inquiries, pubInquiries, claimPending] = await Promise.all([
       DB.getSettings(),
       DB.getStaff(),
       DB.getAuthors(),
@@ -328,13 +329,19 @@
         : Promise.resolve([]),
       DB.getPublicInquiries()
         .then((rows) => { state.iqPublicError = ''; return rows; })
-        .catch((e) => { console.warn('[inquiries] 공개 목록 조회 실패', e); state.iqPublicError = (e && e.message) || '조회 실패'; return []; })
+        .catch((e) => { console.warn('[inquiries] 공개 목록 조회 실패', e); state.iqPublicError = (e && e.message) || '조회 실패'; return []; }),
+      /* 📥 접수함 헤더 배지 — claim_submissions 의 status='대기' 건수(데모 모드 포함). SQL 미적용 등 실패 시 0 */
+      DB.isStaff() && typeof DB.countPendingClaimSubmissions === 'function'
+        ? DB.countPendingClaimSubmissions()
+            .catch((e) => { console.warn('[claim pending] 대기 건수 조회 실패', e); return 0; })
+        : Promise.resolve(0)
     ]);
     state.settings = settings;
     state.banner = banner;
     state.all = all;
     state.posts = posts;
     state.inquiries = inquiries;
+    state.claimPending = Number(claimPending) || 0;
     state.iqPublic = pubInquiries;
     state.iqPublicFetchedAt = Date.now();
     renderAll();
@@ -390,15 +397,17 @@
     if (s && DB.isStaff()) {
       const role = s.role;
       const pending = state.inquiries.filter((x) => x.status === '접수').length;
+      const claimPending = Number(state.claimPending) || 0;
       area.innerHTML = `
         <div class="hd-row hd-user">
           <span class="hd-who"><span class="role-hide">${esc(s.name || '직원')}</span><em>${esc(DB.roleLabel(role))}</em></span>
+          <button class="btn-ghost btn-claiminbox" id="claimInboxBtn" type="button" aria-label="접수함${claimPending ? ' ' + claimPending + '건 대기' : ''}" title="고객이 보낸 간편청구 접수함">📥 접수함${claimPending ? ` <em>${claimPending}</em>` : ''}</button>
           <button class="btn-ghost btn-inbox" id="inboxBtn" type="button">문의함${pending ? ` <em>${pending}</em>` : ''}</button>
           <button class="btn-write" id="writeBtn" type="button">${I.plus}글쓰기</button>
           ${DB.isManager() ? `<button class="btn-ghost" id="settingsBtn" type="button">설정</button>` : ''}
           <button class="btn-ghost" id="logoutBtn" type="button">로그아웃</button>
         </div>
-        <span class="hd-cap">${esc(DB.roleLabel(role))} 계정으로 로그인됨 · 🔒 대외비 · 간편 문의 확인 가능</span>`;
+        <span class="hd-cap">${esc(DB.roleLabel(role))} 계정으로 로그인됨 · 🔒 대외비 · 간편 문의·접수함 확인 가능</span>`;
     } else {
       area.innerHTML = `
         <div class="hd-row">
@@ -411,6 +420,24 @@
     }
     syncClaimStaff();
     syncScrollPad();
+  }
+
+  /* 📥 접수함 헤더 버튼 배지 숫자만 갱신 (헤더 전체를 다시 그리지 않아 포커스·스크롤이 유지됩니다) */
+  function updateClaimPendingBadge(n) {
+    state.claimPending = Math.max(0, Number(n) || 0);
+    const btn = $('#claimInboxBtn');
+    if (!btn) return;
+    const c = state.claimPending;
+    btn.innerHTML = `📥 접수함${c ? ` <em>${c}</em>` : ''}`;
+    btn.setAttribute('aria-label', `접수함${c ? ' ' + c + '건 대기' : ''}`);
+  }
+
+  /* 헤더 📥 접수함 클릭 → #claim 뷰의 📥 접수된 청구함 탭으로 바로 이동 */
+  function openClaimInbox() {
+    if (!DB.isStaff()) { openLogin(); return; }
+    showView('claim', { scroll: false });
+    if (window.PRIME_CLAIM && typeof window.PRIME_CLAIM.setMode === 'function') window.PRIME_CLAIM.setMode('inbox');
+    window.scrollTo(0, 0);
   }
 
   /* 간편청구(#claim) 화면의 1안/2안 분기.
@@ -548,6 +575,11 @@
       else if (e.target.closest('#settingsBtn')) openSettings();
       else if (e.target.closest('#logoutBtn')) doLogout();
       else if (e.target.closest('#inboxBtn')) showView('inquiry');
+      else if (e.target.closest('#claimInboxBtn')) openClaimInbox();
+    });
+    /* 간편청구 접수함(claim-app.js)에서 목록이 바뀌면 헤더 접수함 배지를 맞춥니다 */
+    document.addEventListener('p227:claim-pending', (e) => {
+      updateClaimPendingBadge(e && e.detail ? e.detail.count : 0);
     });
     // 설계사 카드 클릭 → 프로필
     $('#staffCards').addEventListener('click', (e) => {
@@ -2485,11 +2517,11 @@
     openModal({
       size: 'narrow',
       title: '직원 로그인',
-      sub: '지점 직원 계정으로만 로그인할 수 있습니다.',
+      sub: '아이디(예: lim, kim) 또는 이메일로 로그인할 수 있습니다 · 직원 전용',
       html: `
-        <div class="login-note"><b>직원 전용</b>입니다. 계정은 지사장(또는 관리자)이 Supabase에서 발급합니다. 로그인하면 글쓰기와 🔒 대외비 열람이 열립니다.</div>
+        <div class="login-note"><b>직원 전용</b>입니다. <b>아이디</b>만 입력하면 <b>@prime227.local</b> 계정으로 로그인됩니다(예: <b>kim</b> → kim@prime227.local). 이메일 계정은 이메일 주소를 그대로 넣으면 됩니다. 계정은 지사장(또는 관리자)이 Supabase에서 발급합니다.</div>
         <form id="loginForm">
-          <div class="field"><label for="l-email">이메일</label><input class="inp" id="l-email" type="email" autocomplete="username" placeholder="name@prime227.co.kr"></div>
+          <div class="field"><label for="l-email">아이디 또는 이메일</label><input class="inp" id="l-email" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="아이디 또는 이메일 (예: lim, kim, gamepop3@naver.com)"></div>
           <div class="field"><label for="l-pw">비밀번호</label><input class="inp" id="l-pw" type="password" autocomplete="current-password" placeholder="••••••••"></div>
           <div class="err" id="loginErr"></div>
         </form>`,
@@ -2497,11 +2529,13 @@
              <button class="btn btn-primary" type="button" id="loginGo">로그인</button>`,
       mount: (body, foot) => {
         const go = async () => {
-          const email = body.querySelector('#l-email').value.trim();
+          const rawId = body.querySelector('#l-email').value.trim();
           const pw = body.querySelector('#l-pw').value;
           const err = body.querySelector('#loginErr');
           err.classList.remove('on');
-          if (!email || !pw) { err.textContent = '이메일과 비밀번호를 입력해 주세요.'; err.classList.add('on'); return; }
+          if (!rawId || !pw) { err.textContent = '아이디(또는 이메일)와 비밀번호를 입력해 주세요.'; err.classList.add('on'); return; }
+          /* 짧은 아이디(lim, kim, yang, hong)는 @prime227.local 을 붙여 로그인 · @가 있으면 이메일 그대로 */
+          const email = rawId.indexOf('@') >= 0 ? rawId : (rawId.toLowerCase() + '@prime227.local');
           const btn = foot.querySelector('#loginGo');
           btn.disabled = true; btn.textContent = '확인 중…';
           try {
@@ -2517,7 +2551,7 @@
             renderStaff();
             toast(`${state.session.name} ${DB.roleLabel(state.session.role)}로 로그인했습니다.`, 'ok');
           } catch (e2) {
-            err.textContent = e2.message === 'Invalid login credentials' ? '이메일 또는 비밀번호가 맞지 않습니다.' : (e2.message || '로그인하지 못했습니다.');
+            err.textContent = String((e2 && e2.message) || '').indexOf('Invalid login credentials') >= 0 ? '아이디(또는 이메일) 또는 비밀번호가 맞지 않습니다.' : ((e2 && e2.message) || '로그인하지 못했습니다.');
             err.classList.add('on');
             btn.disabled = false; btn.textContent = '로그인';
           }
@@ -2533,6 +2567,7 @@
     /* ① 누르는 즉시 방문자 화면으로 바꿔 반응이 바로 보이게 합니다 */
     state.session = null;
     state.inquiries = [];
+    state.claimPending = 0;
     renderAuth();
     toast('로그아웃했습니다. 방문자 화면으로 돌아갑니다.');
     /* ② 이 기기의 세션·토큰을 정리합니다(서버 응답을 기다리지 않음). DB.onAuth 리스너도 새로고침합니다 */
