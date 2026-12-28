@@ -2057,8 +2057,7 @@
     } else if(state.ci.error){
       if(state.ci.errorKind === 'not_configured'){
         body = '<div class="ci-empty ci-empty-warn"><b>접수함 저장소가 아직 연결되지 않았습니다</b>' +
-          '<p>Supabase SQL Editor에서 <code>supabase/2026-12-29-claims-inbox.sql</code>을 한 번 실행하면 고객이 접수한 청구서가 이곳에 쌓입니다.</p>' +
-          '<p class="ci-err-detail">' + esc(state.ci.error) + '</p>' +
+          '<p>관리자에게 받은 SQL 파일(<code>2026-12-29-claims-inbox.sql</code>)을 Supabase SQL Editor에서 한 번 실행하면 고객이 접수한 청구서가 이곳에 쌓입니다.</p>' +
           '<button type="button" class="ci-btn" id="ciRefreshRetry">다시 확인</button></div>';
       } else {
         body = '<div class="ci-empty ci-empty-warn"><b>접수함을 불러오지 못했습니다</b>' +
