@@ -444,7 +444,9 @@
      · 비로그인(고객): 1안(PDF 전달형)만 — 1·2안 전환 탭과 2안 UI는 숨김
      · 직원 로그인(지사장·설계사·관리자): 1안 · PDF 전달 / 2안 · 직원 전용 팩스(시연/준비중) 탭을 함께 노출 */
   function syncClaimStaff() {
-    const staff = !!(window.DB && DB.isStaff());
+    /* 앱 상태의 로그인 세션 기준 — 로그아웃 직후(DB.signOut 완료 전)에 헤더를 다시 그릴 때
+       접수함에 직원 화면이 잠깐 남아 불필요한 조회가 나가지 않게 합니다 */
+    const staff = !!(state.session && window.DB && DB.isStaff());
     const sec = $('#claim');
     if (sec) sec.setAttribute('data-staff', staff ? '1' : '0');
     if (window.PRIME_CLAIM && typeof window.PRIME_CLAIM.setStaff === 'function') {

@@ -1965,15 +1965,18 @@
     if(state.mode === 'inbox') renderClaimInbox();
     try {
       var rows = await DB.listClaimSubmissions();
+      if(!state.staff) return;   // 로그아웃 중 뒤늦게 도착한 응답은 버림
       state.ci.items = rows || [];
       state.ci.loaded = true;
       if(!state.ci.items.some(function(x){ return x.id === state.ci.confirmId; })) state.ci.confirmId = null;
     } catch(err){
-      console.error('[claim inbox] 불러오기 실패', err);
-      state.ci.items = [];
-      state.ci.loaded = true;
-      state.ci.error = (err && err.message) || String(err);
-      state.ci.errorKind = (window.DB && DB.claimErrorKind) ? DB.claimErrorKind(err) : ((err && err.claimKind) || 'error');
+      if(state.staff){
+        console.error('[claim inbox] 불러오기 실패', err);
+        state.ci.items = [];
+        state.ci.loaded = true;
+        state.ci.error = (err && err.message) || String(err);
+        state.ci.errorKind = (window.DB && DB.claimErrorKind) ? DB.claimErrorKind(err) : ((err && err.claimKind) || 'error');
+      }
     } finally {
       state.ci.loading = false;
       if(state.mode === 'inbox') renderClaimInbox();
