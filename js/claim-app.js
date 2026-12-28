@@ -1471,7 +1471,7 @@
         '<div class="sheet-head">' +
           '<span class="sheet-no">' + (idx + 1) + '</span>' +
           '<strong>' + esc(ins.name) + '</strong>' +
-          '<span class="fax-chip">' + (ins.noFax ? '팩스 없음 · 콜센터 ' : (ins.variableFax ? '1회용 팩스 ' : '팩스 ')) + esc(faxLabel(ins)) + '</span>' +
+          '<span class="fax-chip">' + ((ins.noFax || ins.variableFax) ? '' : '팩스 ') + esc(faxLabel(ins)) + '</span>' +
         '</div>' +
         '<p class="sheet-title">보험금 청구서 · ' + esc(ins.name) + ' 공식 양식 PDF (' + esc(String(pagesPerInsurer(ins))) + '쪽)</p>' +
         '<dl>' +
@@ -1518,7 +1518,7 @@
       li.dataset.id = ins.id;
       li.innerHTML =
         '<div class="send-main"><strong>' + esc(ins.name) + '</strong>' +
-        '<span class="send-fax">' + (ins.noFax ? '팩스 없음 · 콜센터 ' : (ins.variableFax ? '1회용 팩스 ' : '팩스 ')) + esc(faxLabel(ins)) + ' · ' + each + '장 (청구서 ' + ins.formPages + ' + 첨부 ' + state.files.length + ')</span></div>' +
+        '<span class="send-fax">' + ((ins.noFax || ins.variableFax) ? '' : '팩스 ') + esc(faxLabel(ins)) + ' · ' + each + '장 (청구서 ' + ins.formPages + ' + 첨부 ' + state.files.length + ')</span></div>' +
         '<span class="send-pill" data-status="' + esc(st.status) + '">' + esc(st.text) + '</span>';
       list.appendChild(li);
     });
