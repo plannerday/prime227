@@ -1,5 +1,5 @@
 -- =====================================================================
---  프라임에셋 227본부 OO지사 · 보험 정보 커뮤니티
+--  프라임에셋 임현주지사 · 보험 정보 커뮤니티
 --  supabase/schema.sql   —  Supabase SQL Editor에 통째로 붙여 실행하세요.
 --
 --  계정 구조 (총 6개)
@@ -50,8 +50,8 @@ comment on column public.profiles.show_in_banner is 'false 이면 고객 화면 
 -- ---------------------------------------------------------------------
 create table if not exists public.branch_settings (
   id             integer primary key default 1 check (id = 1),
-  org_name       text not null default '프라임에셋 227본부',
-  branch_name    text not null default 'OO지사',
+  org_name       text not null default '프라임에셋',
+  branch_name    text not null default '임현주지사',
   tagline        text not null default '보험 정보 커뮤니티',
   address        text not null default 'OO지사 (주소 확정 후 표기)',
   hours          text not null default '평일 09:30 – 18:00',

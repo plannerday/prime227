@@ -1,5 +1,5 @@
 -- =====================================================================
---  프라임에셋 227본부 · 1분 간편 문의함 (public.inquiries) 테이블
+--  프라임에셋 임현주지사 · 1분 간편 문의함 (public.inquiries) 테이블
 --  Supabase 대시보드 → SQL Editor → New query → 전체 붙여넣기 → Run
 --  (여러 번 실행해도 안전합니다. "Success. No rows returned" 가 정상)
 --

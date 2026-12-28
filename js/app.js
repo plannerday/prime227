@@ -1,5 +1,5 @@
 /* =====================================================================
-   app.js — 프라임에셋 227본부 OO지사 커뮤니티
+   app.js — 프라임에셋 임현주지사 커뮤니티
    화면 렌더링 · 모달 · 검색/필터 · 로그인 · 글쓰기 · 설정
    ===================================================================== */
 (function () {
@@ -30,6 +30,40 @@
     if (isNaN(d)) return '';
     return `${d.getMonth() + 1}.${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
+
+  /* --------------------------------------------------------- 지점 명칭 */
+  /* 2026-12-29 명칭 통일 — 화면에는 '227본부'를 완전히 빼고
+     넓은 영역은 '프라임에셋 임현주지사', 헤더 로고(좁은 영역)는 '임현주지사'로 씁니다.
+     Supabase branch_settings에 옛 값('프라임에셋 227본부'·'다솔지사')이 남아 있어도
+     화면에는 새 명칭만 나오도록 여기서 정리합니다.
+     (DB 값을 새 명칭으로 바꿔 두면 아래 정리는 아무것도 바꾸지 않고 그대로 통과합니다.) */
+  const BRAND = { company: '프라임에셋', branch: '임현주지사' };
+
+  function brandInfo(s) {
+    s = s || {};
+    let company = String(s.org_name || '').trim();
+    let branch = String(s.branch_name || '').trim();
+    const tagline = String(s.tagline || '').trim() || '보험 정보 커뮤니티';
+
+    // 옛 본부 표기('프라임에셋 227본부')는 회사명만 남깁니다
+    if (!company || /227\s*본부/.test(company)) company = BRAND.company;
+    // 옛 지사명('다솔지사')·자리표시('OO지사')는 '임현주지사'로
+    if (!branch || branch === '다솔지사' || /^O+지사$/.test(branch)) branch = BRAND.branch;
+    // 회사명 칸에 지사명까지 통째로 들어온 값('프라임에셋 임현주지사')은 둘로 나눕니다
+    if (branch && company !== branch && company.endsWith(branch)) {
+      company = company.slice(0, company.length - branch.length).trim() || BRAND.company;
+    }
+    if (company === branch) company = BRAND.company;
+
+    return { company, branch, tagline, full: `${company} ${branch}`.trim() };
+  }
+
+  /* 지점 위치 — 옛 지사명이 주소 자리에 들어 있던 값은 주소가 아니므로 숨깁니다 */
+  function branchAddress(s) {
+    const addr = String((s && s.address) || '').trim();
+    if (!addr || /다솔지사/.test(addr)) return '-';
+    return addr;
+  }
 
   /* ------------------------------------------------------------- 아이콘 */
   const I = {
@@ -295,20 +329,19 @@
      ================================================================= */
   function renderTexts() {
     const s = state.settings;
-    const org = s.org_name || '프라임에셋 227본부';
-    const branch = s.branch_name || '다솔지사';
-    const tagline = s.tagline || '보험 정보 커뮤니티';
-    $('#brandName').innerHTML = `${esc(org)}<em id="brandSub">${esc(branch)} · ${esc(tagline)}</em>`;
-    document.title = `${org} ${branch} · ${tagline}`;
-    $('#footBrand').innerHTML = `${esc(org)} <span>${esc(branch)} · ${esc(tagline)}</span>`;
-    $('#footMeta').textContent = `보험모집 종사자 소속·명칭: ${org} ${branch} · 준법감시인 확인 완료 · © 2026 PRIME ASSET 227. All rights reserved.`;
+    const bi = brandInfo(s);
+    /* 헤더 로고는 좁은 영역이라 지사명만, 부제에 회사명·한 줄 소개 */
+    $('#brandName').innerHTML = `${esc(bi.branch)}<em id="brandSub">${esc(bi.company)} · ${esc(bi.tagline)}</em>`;
+    document.title = `${bi.full} · ${bi.tagline}`;
+    $('#footBrand').innerHTML = `${esc(bi.full)} <span>· ${esc(bi.tagline)}</span>`;
+    $('#footMeta').textContent = `보험모집 종사자 소속·명칭: ${bi.full} · 준법감시인 확인 완료 · © 2026 PRIME ASSET. All rights reserved.`;
     $('#statPosts').innerHTML = `${num(state.posts.length)}<s>건</s>`;
     $('#statConsults').innerHTML = `${esc(s.consults_count || '0')}<s>건</s>`;
     $('#statReply').innerHTML = `${esc(s.reply_minutes || '-')}<s>분</s>`;
     $('#heroNote').innerHTML = `<b>${esc(s.note_title || '지점 상담 시간')}</b>${esc(s.note_body || '').replace(/\n/g, '<br>')}`;
     $('#infoHours').textContent = s.hours || '-';
     $('#infoSat').textContent = s.saturday || '-';
-    $('#infoAddr').textContent = s.address || '-';
+    $('#infoAddr').textContent = branchAddress(s);
     const mgr = state.banner.filter((x) => x.role === 'branch_manager').length;
     const agents = state.banner.filter((x) => x.role === 'agent').length;
     $('#infoPeople').textContent = `지사장 ${mgr} · 설계사 ${agents}`;
@@ -2448,6 +2481,7 @@
     if (!DB.isManager()) { toast('지사장 또는 관리자만 설정을 바꿀 수 있습니다.', 'err'); return; }
     const staffAll = await DB.getStaffAdmin();
     const s = state.settings;
+    const bi = brandInfo(s);
     const f = (id, label, val, ph, type) => `
       <div class="field">
         <label for="${id}">${label}</label>
@@ -2462,10 +2496,10 @@
         <div class="group">
           <div class="gtitle">지점 기본 정보</div>
           <div class="set-grid">
-            ${f('s-org', '본부명', s.org_name, '프라임에셋 227본부')}
-            ${f('s-branch', '지사명', s.branch_name, '다솔지사')}
+            ${f('s-org', '회사명', bi.company, '프라임에셋')}
+            ${f('s-branch', '지사명', bi.branch, '임현주지사')}
             ${f('s-tag', '한 줄 소개', s.tagline, '보험 정보 커뮤니티')}
-            ${f('s-addr', '지점 위치(주소)', s.address, '서울시 …')}
+            ${f('s-addr', '지점 위치(주소)', branchAddress(s) === '-' ? '' : s.address, '서울시 …')}
             ${f('s-hours', '평일 상담 시간', s.hours, '평일 09:30 – 18:00')}
             ${f('s-sat', '토요일 안내', s.saturday, '예약 상담만 운영')}
             ${f('s-consults', '올해 상담 연결(건)', s.consults_count, '1,240')}
@@ -2568,17 +2602,18 @@
   function openInfo(kind) {
     const s = state.settings;
     if (kind === 'about') {
+      const bi = brandInfo(s);
       openModal({
         title: '지점 소개',
         size: 'narrow',
         html: `
           <p style="font-size:12.5px;line-height:1.9;color:var(--body)">
-            <b style="color:var(--navy)">${esc(s.org_name || '')} ${esc(s.branch_name || '')}</b>는 보험 보상·청구 정보를 지점 설계사가 직접 정리해 공유하는 공간입니다.
+            <b style="color:var(--navy)">${esc(bi.full)}</b>는 보험 보상·청구 정보를 지점 설계사가 직접 정리해 공유하는 공간입니다.
             상담은 지점 설계사 5인(지사장 1 · 설계사 4)이 맡고 있습니다.
           </p>
           <div class="pf-info" style="margin-top:12px"><span>상담 시간</span><b>${esc(s.hours || '-')}</b></div>
           <div class="pf-info"><span>토요일</span><b>${esc(s.saturday || '-')}</b></div>
-          <div class="pf-info"><span>위치</span><b>${esc(s.address || '-')}</b></div>
+          <div class="pf-info"><span>위치</span><b>${esc(branchAddress(s))}</b></div>
           <p class="pf-note">${esc(s.note_body || '')}</p>`
       });
       return;
