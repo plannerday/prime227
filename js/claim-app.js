@@ -51,7 +51,8 @@
     submitting: false,
     submittedSig: '',
     submittedItem: null,
-    ci: { items: [], loaded: false, loading: false, error: '', errorKind: '', scope: 'all', status: 'all', confirmId: null, busyId: '' },
+    ci: { items: [], loaded: false, loading: false, error: '', errorKind: '', scope: 'all', status: 'all', confirmId: null, busyId: '',
+          faxId: null, faxBusy: false, faxPages: {}, faxResult: {} },
     step: 1,
     claimType: 'disease',
     insurers: new Set(),
@@ -2000,6 +2001,137 @@
 
   function ciStatusLabel(s){ return s === '완료' ? '처리 완료' : '접수 대기'; }
 
+  /* ------------------------------------------------------------------ */
+  /* 접수 카드 📠 팩스 보내기 (시연 — 실제 유료 팩스 API 연동 전)        */
+  /* ------------------------------------------------------------------ */
+  function faxInsurersOf(item){
+    var names = String((item && item.insurer_names) || '').split(',').map(function(s){ return s.trim(); }).filter(Boolean);
+    var out = [];
+    names.forEach(function(nm){
+      var ins = null;
+      for(var i = 0; i < INSURERS.length; i++){ if(INSURERS[i].name === nm){ ins = INSURERS[i]; break; } }
+      if(!ins){ for(var j = 0; j < INSURERS.length; j++){ if(nm.indexOf(INSURERS[j].name) >= 0 || INSURERS[j].name.indexOf(nm) >= 0){ ins = INSURERS[j]; break; } } }
+      if(ins){
+        out.push({ name: ins.name, variableFax: !!ins.variableFax, fax: ins.variableFax ? '' : (ins.fax || ''), callCenter: ins.callCenter || '' });
+      } else {
+        out.push({ name: nm, variableFax: false, fax: '', callCenter: '', unknown: true });
+      }
+    });
+    if(!out.length) out.push({ name: '보험사 미지정', variableFax: false, fax: '', callCenter: '', unknown: true });
+    return out;
+  }
+
+  /* PDF 실제 쪽수를 읽어 예상 장수로 삼습니다(pdfjs). PNG 요약본은 1장, 실패 시 파일 크기로 추정 */
+  async function loadFaxPages(item){
+    if(!item || !item.id) return 1;
+    if(state.ci.faxPages[item.id]) return state.ci.faxPages[item.id];
+    var name = String(item.pdf_name || '').toLowerCase();
+    if(!/\.pdf$/.test(name) && !/\.pdf/.test(String(item.pdf_path || '').toLowerCase())){
+      state.ci.faxPages[item.id] = 1;
+      return 1;
+    }
+    var est = Math.max(1, Math.round((item.pdf_size || 0) / 150000));
+    if(!window.pdfjsLib){
+      state.ci.faxPages[item.id] = est;
+      return est;
+    }
+    try{
+      if(window.pdfjsLib.GlobalWorkerOptions && !window.pdfjsLib.GlobalWorkerOptions.workerSrc){
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+      }
+      var got = await DB.getClaimPdfUrl(item);
+      var doc = await window.pdfjsLib.getDocument({ url: got.url }).promise;
+      var n = (doc && doc.numPages) || est;
+      try{ doc.destroy(); }catch(e){}
+      if(got.revoke) setTimeout(function(){ try{ URL.revokeObjectURL(got.url); }catch(e){} }, 2000);
+      state.ci.faxPages[item.id] = n;
+      return n;
+    }catch(err){
+      state.ci.faxPages[item.id] = est;
+      return est;
+    }
+  }
+
+  function openFaxPanel(id){
+    if(state.ci.faxBusy) return;
+    var item = ciFind(id);
+    if(!item) return;
+    state.ci.confirmId = null;
+    if(state.ci.faxId === id){ state.ci.faxId = null; renderClaimInbox(); return; }
+    state.ci.faxId = id;
+    renderClaimInbox();
+    if(!state.ci.faxPages[id] && !state.ci.faxResult[id]){
+      loadFaxPages(item).then(function(){
+        if(state.ci.faxId === id) renderClaimInbox();
+      });
+    }
+  }
+
+  async function handleFaxSimulate(id){
+    var item = ciFind(id);
+    if(!item || state.ci.faxBusy) return;
+    state.ci.faxBusy = true; renderClaimInbox();
+    var pages = await loadFaxPages(item);
+    var ins = faxInsurersOf(item);
+    var totalPages = pages * ins.length;
+    await wait(900);   // 시연 연출용 잠시 대기
+    if(!state.staff) return;
+    state.ci.faxResult[id] = { at: new Date().toISOString(), pages: pages, totalPages: totalPages, cost: totalPages * COST_PER_PAGE, insurers: ins };
+    state.ci.faxBusy = false;
+    /* 팩스 발송 접수(시연) → 처리 상태를 완료로 변경 */
+    if(item.status !== '완료'){
+      try{
+        var saved = await DB.updateClaimSubmissionStatus(id, '완료');
+        item.status = (saved && saved.status) || '완료';
+        item.handled_at = (saved && saved.handled_at !== undefined) ? saved.handled_at : new Date().toISOString();
+        item.updated_at = (saved && saved.updated_at) || new Date().toISOString();
+      }catch(err){
+        console.error('[claim inbox] 팩스 시연 후 상태 변경 실패', err);
+        toast('팩스 시연은 완료했지만 상태를 완료로 바꾸지 못했습니다. ' + ((err && err.message) || ''));
+      }
+    }
+    notifyClaimPending();
+    renderClaimInbox();
+    toast('팩스 발송 접수 완료(시연 · 실제 API 연동 전)');
+  }
+
+  function faxPanelHtml(x){
+    if(state.ci.faxId !== x.id) return '';
+    var res = state.ci.faxResult[x.id];
+    if(res){
+      return '<div class="ci-fax done" data-ci-fax-panel="' + esc(x.id) + '">' +
+        '<p class="ci-fax-title"><b>✅ 팩스 발송 접수 완료(시연 · 실제 API 연동 전)</b></p>' +
+        '<p class="ci-fax-note">실제 팩스는 전송되지 않았습니다. 유료 팩스 API를 연동하기 전까지는 시연으로만 동작합니다.</p>' +
+        '<p class="ci-fax-calc">보험사 ' + res.insurers.length + '곳 · 총 ' + res.totalPages + '장 × 50원/장 = 예상 ' + res.cost.toLocaleString('ko-KR') + '원 · 시연 시각 ' + esc(fmtKst(res.at)) + '</p>' +
+        '<div class="ci-confirm-acts">' +
+          '<button type="button" class="ci-btn" data-ci-fax-close="' + esc(x.id) + '">닫기</button>' +
+        '</div>' +
+      '</div>';
+    }
+    var ins = faxInsurersOf(x);
+    var pages = state.ci.faxPages[x.id];
+    var busy = !!state.ci.faxBusy;
+    var listHtml = ins.map(function(g){
+      var line = g.variableFax
+        ? '1회용 팩스 · 콜센터 ' + esc(g.callCenter || '') + ' 발급 필요(시연에서는 자동 발급 처리)'
+        : (g.fax ? g.fax : '팩스번호 확인 필요');
+      return '<li><b>' + esc(g.name) + '</b><span>' + line + '</span></li>';
+    }).join('');
+    var calc = pages
+      ? ('예상 ' + pages + '장 × 보험사 ' + ins.length + '곳 = 총 ' + (pages * ins.length) + '장 · 1장당 50원 · 예상 ' + ((pages * ins.length * COST_PER_PAGE).toLocaleString('ko-KR')) + '원')
+      : '예상 장수 확인 중…';
+    return '<div class="ci-fax" data-ci-fax-panel="' + esc(x.id) + '">' +
+      '<p class="ci-fax-title"><b>📠 팩스 보내기 (시연)</b></p>' +
+      '<p class="ci-fax-note">실제 유료 팩스 API 연동 전 <b>시연 모드</b>입니다. [발송 시연]을 눌러도 실제 팩스는 전송되지 않습니다.</p>' +
+      '<ul class="ci-fax-list">' + listHtml + '</ul>' +
+      '<p class="ci-fax-calc">' + calc + '</p>' +
+      '<div class="ci-confirm-acts">' +
+        '<button type="button" class="ci-btn primary" data-ci-fax-go="' + esc(x.id) + '"' + (busy || !pages ? ' disabled' : '') + '>' + (busy ? '발송 시연 중…' : '발송 시연') + '</button>' +
+        '<button type="button" class="ci-btn" data-ci-fax-close="' + esc(x.id) + '"' + (busy ? ' disabled' : '') + '>닫기</button>' +
+      '</div>' +
+    '</div>';
+  }
+
   function ciCardHtml(x){
     var confirming = state.ci.confirmId === x.id;
     var busy = state.ci.busyId === x.id;
@@ -2007,6 +2139,7 @@
     var ag = x.agent_key ? agentByKey(x.agent_key) : null;
     var agLabel = ag ? ag.label : ((x.agent_name && x.agent_name.indexOf('지정 없음') < 0) ? x.agent_name : '지정 없음 (지사 공통)');
     var dis = busy ? ' disabled' : '';
+    var faxRes = state.ci.faxResult[x.id];
     return '<article class="ci-card' + (done ? ' done' : '') + '" data-ci-id="' + esc(x.id) + '">' +
       '<div class="ci-card-top">' +
         '<span class="ci-agent-badge">👤 담당: ' + esc(agLabel) + '</span>' +
@@ -2019,8 +2152,10 @@
       '</div>' +
       '<p class="ci-line"><span>보험사</span> ' + esc(x.insurer_names || '-') + '</p>' +
       '<p class="ci-line"><span>파일</span> ' + esc(x.pdf_name || '청구서') + (x.pdf_size ? ' · ' + esc(fmtSize(x.pdf_size)) : '') + '</p>' +
+      (faxRes ? '<p class="ci-line ci-fax-line"><span>팩스</span> 발송 접수 완료(시연 · 실제 API 연동 전) · ' + esc(fmtKst(faxRes.at)) + '</p>' : '') +
       '<div class="ci-actions">' +
         '<button type="button" class="ci-btn primary" data-ci-pdf="' + esc(x.id) + '"' + dis + '>📄 PDF 내려받기</button>' +
+        '<button type="button" class="ci-btn fax" data-ci-fax="' + esc(x.id) + '"' + dis + '>📠 팩스 보내기(시연)</button>' +
         '<button type="button" class="ci-btn" data-ci-toggle="' + esc(x.id) + '"' + dis + '>' + (done ? '대기 되돌리기' : '처리 완료') + '</button>' +
         '<button type="button" class="ci-btn danger" data-ci-del="' + esc(x.id) + '"' + dis + '>삭제</button>' +
       '</div>' +
@@ -2032,6 +2167,7 @@
               '<button type="button" class="ci-btn" data-ci-del-cancel="' + esc(x.id) + '">취소</button>' +
             '</div>' +
           '</div>' : '') +
+      faxPanelHtml(x) +
     '</article>';
   }
 
@@ -2140,7 +2276,7 @@
     var item = ciFind(id);
     if(!item || state.ci.busyId) return;
     var next = item.status === '완료' ? '대기' : '완료';
-    state.ci.busyId = id; state.ci.confirmId = null; renderClaimInbox();
+    state.ci.busyId = id; state.ci.confirmId = null; state.ci.faxId = null; renderClaimInbox();
     try {
       var saved = await DB.updateClaimSubmissionStatus(id, next);
       item.status = (saved && saved.status) || next;
@@ -2163,6 +2299,8 @@
       await DB.deleteClaimSubmission(item);
       state.ci.items = (state.ci.items || []).filter(function(x){ return x.id !== id; });
       state.ci.confirmId = null;
+      if(state.ci.faxId === id) state.ci.faxId = null;
+      delete state.ci.faxResult[id]; delete state.ci.faxPages[id];
       toast('삭제했습니다. 청구서 파일과 접수 기록을 함께 지웠습니다.', 'ok');
     } catch(err){
       console.error('[claim inbox] 삭제 실패', err);
@@ -2181,6 +2319,9 @@
     if((b = t.closest('[data-ci-statusf]'))){ state.ci.status = b.dataset.ciStatusf || 'all'; state.ci.confirmId = null; renderClaimInbox(); return; }
     if(t.closest('#ciRefresh') || t.closest('#ciRefreshRetry')){ loadClaimInbox(true); return; }
     if((b = t.closest('[data-ci-pdf]'))){ handleClaimPdf(b.dataset.ciPdf); return; }
+    if((b = t.closest('[data-ci-fax]'))){ openFaxPanel(b.dataset.ciFax); return; }
+    if((b = t.closest('[data-ci-fax-close]'))){ if(state.ci.faxBusy) return; state.ci.faxId = null; renderClaimInbox(); return; }
+    if((b = t.closest('[data-ci-fax-go]'))){ handleFaxSimulate(b.dataset.ciFaxGo); return; }
     if((b = t.closest('[data-ci-toggle]'))){ handleClaimToggle(b.dataset.ciToggle); return; }
     if((b = t.closest('[data-ci-del]'))){ state.ci.confirmId = b.dataset.ciDel; renderClaimInbox(); return; }
     if((b = t.closest('[data-ci-del-cancel]'))){ state.ci.confirmId = null; renderClaimInbox(); return; }
@@ -2207,6 +2348,7 @@
       state.ci.loading = false;
       state.ci.error = ''; state.ci.errorKind = '';
       state.ci.confirmId = null; state.ci.busyId = '';
+      state.ci.faxId = null; state.ci.faxBusy = false; state.ci.faxPages = {}; state.ci.faxResult = {};
       state.ci.scope = 'all'; state.ci.status = 'all';
       var inboxBox = $('claimInbox');
       if(inboxBox) inboxBox.innerHTML = '';

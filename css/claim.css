@@ -461,10 +461,26 @@
 #claim .ci-btn.danger:hover{background:#FBEDEA;}
 #claim .ci-btn[disabled]{opacity:.5;cursor:default;}
 #claim .ci-actions .ci-btn{flex:1 1 auto;}
+#claim .ci-btn.fax{border-color:#C2A469;background:#FFF7E4;color:#6B4E16;}
+#claim .ci-btn.fax:hover{background:#FBF0D6;}
 #claim .ci-confirm{margin-top:9px;border:1.5px solid #E8C4BC;background:#FBEDEA;border-radius:11px;padding:10px 11px;}
 #claim .ci-confirm p{margin:0 0 8px;font-size:12.5px;color:#7A2E26;line-height:1.55;}
 #claim .ci-confirm-acts{display:flex;gap:6px;flex-wrap:wrap;}
 #claim .ci-confirm-acts .ci-btn{flex:1 1 auto;}
+/* 📠 팩스 보내기 시연 패널 */
+#claim .ci-fax{margin-top:9px;border:1.5px solid #D9C08A;background:#FDF8EE;border-radius:11px;padding:10px 11px;}
+#claim .ci-fax.done{border-color:#BFD5C2;background:#F3F9F1;}
+#claim .ci-fax-title{margin:0 0 5px;font-size:13px;color:#0B2035;line-height:1.45;}
+#claim .ci-fax.done .ci-fax-title{color:#2F5A3B;}
+#claim .ci-fax-note{margin:0 0 7px;font-size:12px;color:#6B5729;line-height:1.55;}
+#claim .ci-fax.done .ci-fax-note{color:#3D5A46;}
+#claim .ci-fax-list{list-style:none;margin:0 0 7px;padding:0;display:flex;flex-direction:column;gap:4px;}
+#claim .ci-fax-list li{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;font-size:12.5px;line-height:1.5;color:#152C42;background:#FFFDF8;border:1px solid #E6D9BE;border-radius:8px;padding:5px 8px;}
+#claim .ci-fax-list li b{font-weight:800;color:#0B2035;}
+#claim .ci-fax-list li span{font-variant-numeric:tabular-nums;color:#6B4E16;font-weight:700;overflow-wrap:anywhere;}
+#claim .ci-fax-calc{margin:0 0 8px;font-size:12.5px;font-weight:700;color:#0B2035;line-height:1.5;overflow-wrap:anywhere;}
+#claim .ci-fax-line span{color:#2F5A3B;}
+#claim .ci-fax .ci-confirm-acts .ci-btn{min-height:40px;font-size:12.5px;}
 @media (max-width:480px){
   #claim .ci-fgroup{width:100%;}
   #claim .ci-fbtn{flex:1 1 auto;padding:0 8px;font-size:12px;}
