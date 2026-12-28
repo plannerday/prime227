@@ -10,7 +10,7 @@
 <meta property="og:description" content="지점 설계사 4인이 직접 쓰는 보상·청구 정보. 작성자 배지에서 바로 상담 연결.">
 <meta property="og:type" content="website">
 <link rel="stylesheet" href="css/style.css?v=20261229j">
-<link rel="stylesheet" href="css/claim.css?v=20261229d">
+<link rel="stylesheet" href="css/claim.css?v=20261229e">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B2035'/%3E%3Crect x='1' y='1' width='30' height='30' fill='none' stroke='%23C2A469'/%3E%3Ctext x='16' y='22' font-family='serif' font-size='16' fill='%23C2A469' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
 </head>
 <body>
@@ -1002,6 +1002,8 @@
     <h2 class="sec-title" id="h3-title">진료비 영수증·진단서를 올려 주세요</h2>
     <p class="sec-sub">사진이나 PDF를 여러 장 고를 수 있습니다. 첨부한 파일은 이 화면 안에서만 미리보기로 쓰이고 어디에도 업로드되지 않습니다.</p>
 
+    <div class="scan-note" id="scanNote">📄 <b>팩스용 선명 보정</b> — 어두운 영수증·진단서 배경을 하얗게 날려 팩스 전송 시 글씨 뭉개짐을 줄입니다.</div>
+
     <div class="doc-guide" id="docGuide">
       <h3>제출 서류 안내</h3>
       <ul class="doc-list">
@@ -1017,6 +1019,15 @@
         </ul>
       </div>
     </div>
+
+    <div class="upload-kind">
+      <label for="fileKind">올리는 서류 종류</label>
+      <select id="fileKind">
+        <option value="doc" selected>진료비 영수증 · 세부내역서 · 진단서 (선명 보정 ON)</option>
+        <option value="id">신분증 사본 (원본 유지)</option>
+      </select>
+    </div>
+    <p class="scan-default-hint" id="scanDefaultHint">영수증·진단서 등 일반 서류는 <b>✨ 선명 보정 ON</b>이 기본, <b>신분증 사본</b>은 컬러·사진 식별을 위해 <b>원본 유지</b>가 기본입니다. 카드의 버튼으로 언제든 바꿀 수 있어요.</p>
 
     <div class="upload-row">
       <input type="file" id="fileInput" class="file-input" accept="image/*,.pdf" multiple>
@@ -1049,6 +1060,11 @@
 
       <p class="sec-sub" id="sumLine" style="margin-bottom:10px">보험사 0곳 · 청구서 0장 · 첨부 서류 0건</p>
       <div class="preview-stack" id="previewStack"></div>
+
+      <div class="attach-preview" id="attachPreview" hidden>
+        <p class="attach-preview-title">첨부 서류 미리보기 <span>— PDF·요약 이미지에 들어가는 현재 상태 · 버튼으로 원본 ↔ 선명 보정 전환</span></p>
+        <ul class="attach-preview-list" id="attachPreviewList"></ul>
+      </div>
 
       <p class="mix-note" id="mixPdfNote" hidden>현재 실제 공식 PDF 양식은 삼성화재만 연동되어 있으며, 다른 보험사는 체험용 요약으로 표시됩니다.</p>
 
@@ -1285,7 +1301,7 @@
 <script src="vendor/pdf.min.js"></script>
 <script src="js/samsung-claim-data.js?v=20261229b"></script>
 <script src="js/samsung-claim-pdf.js?v=20261229b"></script>
-<script src="js/claim-app.js?v=20261229g"></script>
+<script src="js/claim-app.js?v=20261229h"></script>
 <script src="js/app.js?v=20261229g"></script>
 </body>
 </html>

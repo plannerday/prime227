@@ -253,6 +253,10 @@
         setMsg('msg3', '진료비 영수증 등 서류를 1건 이상 첨부해 주세요. 샘플 영수증 버튼으로도 체험할 수 있습니다.', 'err');
         return false;
       }
+      if(state.files.some(function(f){ return f.isImage && f.pending; })){
+        setMsg('msg3', '첨부한 사진을 선명 보정하는 중입니다. 잠시만 기다렸다가 다시 눌러 주세요.', 'info');
+        return false;
+      }
       return true;
     }
     return true;
@@ -696,6 +700,210 @@
     return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
   }
 
+  /* ------------------------------------------------------------------ */
+  /* 3단계 : 팩스용 자동 스캔 보정 (클라이언트 Canvas, 서버 전송 없음)  */
+  /*   어둡고 누런 종이 배경은 흰색에 가깝게 날리고, 글씨·숫자·표 선은   */
+  /*   진하게 살립니다. 그레이스케일 → 지역 밝기 평탄화 → 히스토그램     */
+  /*   레벨 → 감마·대비 강화 순서이고, 이진화(흑/백 2색)까지 가지 않아   */
+  /*   작은 글씨 가장자리가 끊기지 않습니다.                              */
+  /* ------------------------------------------------------------------ */
+  var SCAN_MAX_EDGE = 1600;      // 업로드 이미지 리사이즈 기준(긴 변, px)
+  var SCAN_ORIG_Q = 0.9;         // 원본(리사이즈) JPEG 품질
+  var SCAN_ENH_Q = 0.93;         // 보정본 JPEG 품질
+  var SCAN_GAMMA = 1.32;         // >1 이면 중간톤(글씨 가장자리)을 더 진하게
+  var SCAN_WHITE_BOOST = 1.07;   // 흰 배경을 완전한 흰색까지 밀어 올리는 배율
+  var ID_FILE_RE = /(신분증|신분\s?증|주민등록증|운전면허|여권|id\s?-?\s?card|idcard|passport)/i;
+
+  function isIdFileName(name){ return ID_FILE_RE.test(String(name || '')); }
+
+  function makeScanBaseCanvas(img){
+    var w = img.naturalWidth || img.width || 0;
+    var h = img.naturalHeight || img.height || 0;
+    var scale = Math.min(1, SCAN_MAX_EDGE / Math.max(w, h, 1));
+    var cw = Math.max(1, Math.round(w * scale));
+    var ch = Math.max(1, Math.round(h * scale));
+    var c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    var g = c.getContext('2d');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, cw, ch);
+    g.imageSmoothingEnabled = true;
+    if('imageSmoothingQuality' in g) g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, cw, ch);
+    return c;
+  }
+
+  function histPercentile(hist, total, q){
+    var target = total * q, acc = 0;
+    for(var i = 0; i < 256; i++){
+      acc += hist[i];
+      if(acc >= target) return i;
+    }
+    return 255;
+  }
+
+  function enhanceScanCanvas(srcCanvas){
+    var W = srcCanvas.width, H = srcCanvas.height;
+    var srcData = srcCanvas.getContext('2d').getImageData(0, 0, W, H);
+    var sd = srcData.data;
+    var N = W * H;
+    var gray = new Uint8Array(N);
+    var i, p, j;
+
+    // 1) 그레이스케일 (투명 픽셀은 흰 종이로 간주)
+    for(i = 0, p = 0; i < N; i++, p += 4){
+      var a = sd[p + 3] / 255;
+      var r = sd[p] * a + 255 * (1 - a);
+      var g = sd[p + 1] * a + 255 * (1 - a);
+      var b = sd[p + 2] * a + 255 * (1 - a);
+      gray[i] = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+    }
+
+    // 2) 지역 배경 밝기 추정 — 격자 블록마다 밝은 쪽 88% 값을 '종이 밝기'로 보고,
+    //    이웃 블록과 살짝 섞은 뒤 픽셀마다 쌍선형 보간해 그림자·그라데이션을 걷어냅니다.
+    var GW = Math.max(6, Math.min(48, Math.round(W / 40)));
+    var GH = Math.max(6, Math.min(48, Math.round(GW * H / W)));
+    var bw = W / GW, bh = H / GH;
+    var bg = new Float32Array(GW * GH);
+    var hist = new Uint32Array(256);
+    var gx, gy, xx, yy;
+    for(gy = 0; gy < GH; gy++){
+      var y0 = Math.floor(gy * bh), y1 = Math.max(y0 + 1, Math.min(H, Math.ceil((gy + 1) * bh)));
+      for(gx = 0; gx < GW; gx++){
+        var x0 = Math.floor(gx * bw), x1 = Math.max(x0 + 1, Math.min(W, Math.ceil((gx + 1) * bw)));
+        hist.fill(0);
+        var cnt = 0;
+        for(yy = y0; yy < y1; yy += 2){
+          var row = yy * W;
+          for(xx = x0; xx < x1; xx += 2){ hist[gray[row + xx]]++; cnt++; }
+        }
+        if(!cnt){
+          for(yy = y0; yy < y1; yy++){ for(xx = x0; xx < x1; xx++){ hist[gray[yy * W + xx]]++; cnt++; } }
+        }
+        bg[gy * GW + gx] = histPercentile(hist, cnt, 0.88);
+      }
+    }
+    // 블록 하나가 큰 글씨·도장에 먹혀 어둡게 잡히지 않도록 3×3 이웃과 가중 평균
+    var bgS = new Float32Array(GW * GH);
+    for(gy = 0; gy < GH; gy++){
+      for(gx = 0; gx < GW; gx++){
+        var sum = 0, wsum = 0;
+        for(var dy = -1; dy <= 1; dy++){
+          for(var dx = -1; dx <= 1; dx++){
+            var nx = gx + dx, ny = gy + dy;
+            if(nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
+            var wgt = (dx === 0 ? 2 : 1) * (dy === 0 ? 2 : 1);
+            sum += bg[ny * GW + nx] * wgt; wsum += wgt;
+          }
+        }
+        bgS[gy * GW + gx] = sum / wsum;
+      }
+    }
+
+    // 3) 밝기 평탄화: flat = gray / 지역배경 * 255 (배경 → 255 근처, 글씨 → 어둡게)
+    var flat = new Uint8Array(N);
+    var hFlat = new Uint32Array(256);
+    for(yy = 0; yy < H; yy++){
+      var fy = (yy + 0.5) / bh - 0.5;
+      if(fy < 0) fy = 0; if(fy > GH - 1) fy = GH - 1;
+      var iy0 = Math.floor(fy), iy1 = Math.min(GH - 1, iy0 + 1), ty = fy - iy0;
+      var rowTop = iy0 * GW, rowBot = iy1 * GW;
+      var rowPx = yy * W;
+      for(xx = 0; xx < W; xx++){
+        var fx = (xx + 0.5) / bw - 0.5;
+        if(fx < 0) fx = 0; if(fx > GW - 1) fx = GW - 1;
+        var ix0 = Math.floor(fx), ix1 = Math.min(GW - 1, ix0 + 1), tx = fx - ix0;
+        var top = bgS[rowTop + ix0] * (1 - tx) + bgS[rowTop + ix1] * tx;
+        var bot = bgS[rowBot + ix0] * (1 - tx) + bgS[rowBot + ix1] * tx;
+        var bgv = top * (1 - ty) + bot * ty;
+        if(bgv < 24) bgv = 24;
+        var fv = Math.round(gray[rowPx + xx] * 255 / bgv);
+        if(fv > 255) fv = 255;
+        flat[rowPx + xx] = fv;
+        hFlat[fv]++;
+      }
+    }
+
+    // 4) 히스토그램 레벨 — 가장 어두운 쪽(하위 2%)을 검정 기준, 종이 쪽(상위 62%)을 흰색 기준으로
+    var bp = histPercentile(hFlat, N, 0.02);
+    var wp = histPercentile(hFlat, N, 0.62);
+    if(bp > 110) bp = 110;
+    if(wp < 185) wp = 185;
+    if(wp > 250) wp = 250;
+    if(wp < bp + 60) wp = Math.min(255, bp + 60);
+    var span = wp - bp;
+
+    // 5) 레벨·흰색 밀기·감마 강화 (이진화하지 않아 작은 글씨의 가장자리가 살아남습니다)
+    var outCanvas = document.createElement('canvas');
+    outCanvas.width = W; outCanvas.height = H;
+    var octx = outCanvas.getContext('2d');
+    var outData = octx.createImageData(W, H);
+    var od = outData.data;
+    for(j = 0; j < N; j++){
+      var x = (flat[j] - bp) / span;
+      if(x < 0) x = 0;
+      x *= SCAN_WHITE_BOOST;
+      if(x > 1) x = 1;
+      var v = Math.round(255 * Math.pow(x, SCAN_GAMMA));
+      var q = j * 4;
+      od[q] = v; od[q + 1] = v; od[q + 2] = v; od[q + 3] = 255;
+    }
+    octx.putImageData(outData, 0, 0);
+    return outCanvas;
+  }
+
+  function fileScanSrc(f){
+    if(!f || !f.isImage) return '';
+    if(f.enhanced && f.enhancedDataUrl) return f.enhancedDataUrl;
+    if(!f.enhanced && f.origDataUrl) return f.origDataUrl;
+    return f.url || f.origDataUrl || f.enhancedDataUrl || f.dataUrl || '';
+  }
+
+  function filePdfDataUrl(f){
+    if(f.isImage){
+      var s = fileScanSrc(f);
+      if(s && s.indexOf('data:') === 0) return s;
+      return f.dataUrl || '';
+    }
+    return f.dataUrl || '';
+  }
+
+  function fileScanState(f){
+    if(!f.isImage) return 'none';
+    if(f.pending) return 'pending';
+    if(f.enhanceFailed || !f.enhancedDataUrl || !f.origDataUrl) return 'failed';
+    return f.enhanced ? 'on' : 'off';
+  }
+
+  async function processImageFile(f, srcUrl){
+    try {
+      var img = await loadImage(srcUrl || f.url);
+      if(!img || !(img.naturalWidth || img.width)) throw new Error('image decode failed');
+      var base = makeScanBaseCanvas(img);
+      f.origDataUrl = base.toDataURL('image/jpeg', SCAN_ORIG_Q);
+      f.enhancedDataUrl = enhanceScanCanvas(base).toDataURL('image/jpeg', SCAN_ENH_Q);
+      f.width = base.width; f.height = base.height;
+      f.enhanceFailed = false;
+    } catch(err){
+      f.enhanceFailed = true;
+      f.enhanced = false;   // 보정본을 만들지 못하면 원본 그대로 사용
+    }
+    f.pending = false;
+    if(state.files.indexOf(f) >= 0){
+      renderFileList();
+      if(state.step === 4) renderStep4();
+    }
+  }
+
+  function toggleFileScan(id){
+    var f = state.files.find(function(x){ return x.id === id; });
+    if(!f || !f.isImage || f.pending) return;
+    if(f.enhanceFailed || !f.enhancedDataUrl || !f.origDataUrl) return;
+    f.enhanced = !f.enhanced;
+    renderFileList();
+    if(state.step === 4) renderStep4();
+  }
+
   function addFile(f){
     state.files.push(f);
     renderFileList();
@@ -706,13 +914,14 @@
     var idx = state.files.findIndex(function(f){ return f.id === id; });
     if(idx < 0) return;
     var f = state.files[idx];
-    if(f.url && !f.dataUrl && String(f.url).indexOf('blob:') === 0){
+    if(f.url && String(f.url).indexOf('blob:') === 0){
       try { URL.revokeObjectURL(f.url); } catch(err){}
     }
     state.files.splice(idx, 1);
     renderFileList();
     refreshStepper();
     clearMsg('msg3');
+    if(state.step === 4) renderStep4();
   }
 
   function renderFileList(){
@@ -727,80 +936,153 @@
     ul.hidden = false;
     state.files.forEach(function(f){
       var li = document.createElement('li');
-      li.className = 'file-item';
-      var thumb = f.isImage
-        ? '<img class="file-thumb" src="' + esc(f.url) + '" alt="">'
-        : '<span class="file-thumb">PDF</span>';
+      var st = fileScanState(f);
+      li.className = 'file-item' + (f.isImage ? ' is-image' : '') + (st === 'on' ? ' scan-on' : '');
+      li.dataset.fileId = f.id;
+      li.dataset.scanState = st;
+      var thumb;
+      if(f.isImage){
+        var tsrc = fileScanSrc(f);
+        thumb = '<img class="file-thumb" src="' + esc(tsrc || '') + '" alt="' + esc(f.name) + ' 미리보기"' +
+          (st === 'pending' || st === 'failed' ? '' : ' data-scan-thumb="' + esc(f.id) + '" title="눌러서 원본 ↔ 선명 보정 전환"') + '>';
+      } else {
+        thumb = '<span class="file-thumb">PDF</span>';
+      }
+      var sub = [];
+      if(f.isSample) sub.push('샘플');
+      if(f.isId) sub.push('신분증');
+      sub.push(fmtSize(f.size));
+      if(f.isImage){
+        if(st === 'pending') sub.push('선명 보정 준비 중…');
+        else if(st === 'on') sub.push('✨ 선명 보정');
+        else sub.push('원본 유지');
+      }
+      var scanBtn = '';
+      if(f.isImage){
+        var on = st === 'on';
+        var label = st === 'pending' ? '보정 중…' : (on ? '✨ 선명 보정 ON' : '원본');
+        var aria = st === 'pending' ? '선명 보정 준비 중' : (on ? f.name + ' 선명 보정 끄고 원본으로 보기' : f.name + ' 선명 보정 켜기');
+        scanBtn = '<button type="button" class="file-scan' + (on ? ' on' : '') + '" data-scan="' + esc(f.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(aria) + '"' +
+          (st === 'pending' || st === 'failed' ? ' disabled' : '') + ' title="눌러서 원본 ↔ 선명 보정 전환">' + label + '</button>';
+      }
       li.innerHTML = thumb +
         '<div class="file-meta"><div class="file-name">' + esc(f.name) + '</div>' +
-        '<div class="file-sub">' + (f.isSample ? '샘플 · ' : '') + esc(fmtSize(f.size)) + '</div></div>' +
-        '<button type="button" class="file-remove" data-remove="' + esc(f.id) + '" aria-label="' + esc(f.name) + ' 빼기">빼기</button>';
+        '<div class="file-sub">' + esc(sub.join(' · ')) + '</div>' +
+        '<div class="file-tools">' + scanBtn +
+          '<button type="button" class="file-remove" data-remove="' + esc(f.id) + '" aria-label="' + esc(f.name) + ' 빼기">빼기</button>' +
+        '</div></div>';
       ul.appendChild(li);
     });
     ul.querySelectorAll('[data-remove]').forEach(function(btn){
       btn.addEventListener('click', function(){ removeFile(btn.dataset.remove); });
     });
+    ul.querySelectorAll('[data-scan]').forEach(function(btn){
+      btn.addEventListener('click', function(){ toggleFileScan(btn.dataset.scan); });
+    });
+    ul.querySelectorAll('[data-scan-thumb]').forEach(function(img){
+      img.addEventListener('click', function(){ toggleFileScan(img.dataset.scanThumb); });
+    });
   }
 
   $('fileInput').addEventListener('change', function(e){
     var picked = Array.prototype.slice.call(e.target.files || []);
+    var kindSel = $('fileKind');
+    var pickKind = kindSel ? kindSel.value : 'doc';
+    var idCount = 0;
     picked.forEach(function(file){
       var isImg = (file.type || '').indexOf('image/') === 0;
-      addFile({
+      var isId = isImg && (pickKind === 'id' || isIdFileName(file.name));
+      if(isId) idCount++;
+      var url = isImg ? URL.createObjectURL(file) : null;
+      var item = {
         id: 'f' + (++fileSeq),
         name: file.name || '첨부파일',
         size: file.size,
         type: file.type || '',
         isImage: isImg,
         isSample: false,
-        url: isImg ? URL.createObjectURL(file) : null,
-        rawFile: file
-      });
+        isId: isId,
+        enhanced: isImg ? !isId : false,   // 일반 서류 기본 ON · 신분증 기본 OFF(원본 유지)
+        pending: isImg,
+        url: url,
+        rawFile: file,
+        origDataUrl: '',
+        enhancedDataUrl: '',
+        dataUrl: ''
+      };
+      addFile(item);
+      if(isImg) processImageFile(item, url);
     });
+    if(kindSel) kindSel.value = 'doc';
     e.target.value = '';
-    if(picked.length){ setMsg('msg3', picked.length + '건을 첨부했습니다. (이 브라우저 안에서만 미리보기로 사용됩니다)', 'ok'); }
+    if(picked.length){
+      if(idCount === picked.length){
+        setMsg('msg3', picked.length + '건을 첨부했습니다. 신분증 사본은 원본 유지가 기본입니다 — 필요하면 카드의 [원본 ↔ ✨ 선명 보정 ON] 버튼으로 바꿀 수 있습니다.', 'ok');
+      } else if(idCount > 0){
+        setMsg('msg3', picked.length + '건을 첨부했습니다. (신분증 ' + idCount + '건은 원본 유지 · 나머지는 ✨ 선명 보정 ON)', 'ok');
+      } else {
+        setMsg('msg3', picked.length + '건을 첨부했습니다. 어두운 배경은 ✨ 선명 보정 ON으로 하얗게 날려 팩스용으로 선명하게 만듭니다.', 'ok');
+      }
+    }
   });
 
-  function makeSampleReceiptDataUrl(){
-    var c = document.createElement('canvas');
-    c.width = 640; c.height = 820;
-    var g = c.getContext('2d');
+  /* 어두운 실내 조명에서 폰으로 찍은 노란 종이 영수증 샘플 —
+     선명 보정 ON/OFF 차이를 바로 눈으로 비교할 수 있도록 일부러 어둡고 누렇게, 그림자·노이즈·약한 흐림을 넣었습니다. */
+  function makeSampleReceiptCanvas(){
+    var W = 720, H = 920;
+    var paper = document.createElement('canvas');
+    paper.width = W; paper.height = H;
+    var g = paper.getContext('2d');
     var FONT = '"Pretendard", "Noto Sans CJK KR", "Noto Sans KR", sans-serif';
+    var INK = '#34322b', INK_SOFT = '#4c483b', LINE = '#6e6957';
 
-    g.fillStyle = '#ffffff';
-    g.fillRect(0, 0, 640, 820);
-    g.strokeStyle = '#94a3b8';
-    g.lineWidth = 2;
-    g.strokeRect(22, 22, 596, 776);
-    g.strokeStyle = '#cbd5e1';
-    g.lineWidth = 1;
-    g.strokeRect(30, 30, 580, 760);
+    // 1) 종이 바탕 — 위/왼쪽은 조금 밝고 오른쪽 아래로 갈수록 어두운 누런 종이
+    var grad = g.createLinearGradient(0, 0, W, H);
+    grad.addColorStop(0, '#efe4c2');
+    grad.addColorStop(0.52, '#d9cba2');
+    grad.addColorStop(1, '#a9996e');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, W, H);
+    // 대각선 그림자(접힌 자국·손 그늘)
+    var sh = g.createLinearGradient(0, H * 0.48, W, H * 0.84);
+    sh.addColorStop(0, 'rgba(38,30,14,0)');
+    sh.addColorStop(0.42, 'rgba(38,30,14,0.26)');
+    sh.addColorStop(0.62, 'rgba(38,30,14,0.07)');
+    sh.addColorStop(1, 'rgba(38,30,14,0.22)');
+    g.fillStyle = sh;
+    g.fillRect(0, 0, W, H);
+    // 가장자리 비네팅
+    var vg = g.createRadialGradient(W * 0.45, H * 0.42, W * 0.25, W * 0.5, H * 0.5, W * 0.95);
+    vg.addColorStop(0, 'rgba(30,24,10,0)');
+    vg.addColorStop(1, 'rgba(30,24,10,0.30)');
+    g.fillStyle = vg;
+    g.fillRect(0, 0, W, H);
 
-    g.textAlign = 'center';
-    g.fillStyle = '#14213a';
-    g.font = '800 30px ' + FONT;
-    g.fillText('진료비 계산서 · 영수증', 320, 86);
-    g.font = '700 22px ' + FONT;
-    g.fillText('다솔내과의원', 320, 128);
-    g.fillStyle = '#5b687c';
-    g.font = '500 14px ' + FONT;
-    g.fillText('경상남도 거창군 (예시) · 사업자번호 000-00-00000', 320, 152);
+    // 2) 영수증 내용은 투명 레이어에 그렸다가 살짝 흐리게 합성(휴대폰 사진 느낌)
+    var ink = document.createElement('canvas');
+    ink.width = W; ink.height = H;
+    var k = ink.getContext('2d');
+    k.strokeStyle = LINE; k.lineWidth = 2; k.strokeRect(28, 28, W - 56, H - 56);
+    k.strokeStyle = 'rgba(110,105,87,0.55)'; k.lineWidth = 1.5; k.strokeRect(38, 38, W - 76, H - 76);
 
-    g.textAlign = 'left';
-    g.fillStyle = '#14213a';
-    g.font = '700 16px ' + FONT;
-    g.fillText('환자 성명', 60, 205);
-    g.fillText(state.fields.name || '홍길동', 150, 205);
-    g.textAlign = 'right';
-    g.fillText('진료일 ' + (/^\d{4}-\d{2}-\d{2}$/.test(state.fields.accidentDate || '') ? state.fields.accidentDate : isoToday()), 580, 205);
-    g.textAlign = 'left';
-    g.fillStyle = '#5b687c';
-    g.font = '500 14px ' + FONT;
-    g.fillText('영수증번호 2026-00123', 60, 230);
+    k.textAlign = 'center'; k.fillStyle = INK;
+    k.font = '800 34px ' + FONT;
+    k.fillText('진료비 계산서 · 영수증', W / 2, 100);
+    k.font = '700 25px ' + FONT;
+    k.fillText('다솔내과의원', W / 2, 146);
+    k.fillStyle = INK_SOFT; k.font = '500 16px ' + FONT;
+    k.fillText('경상남도 거창군 (예시) · 사업자번호 000-00-00000', W / 2, 174);
 
-    g.strokeStyle = '#94a3b8';
-    g.lineWidth = 1.5;
-    g.beginPath(); g.moveTo(56, 248); g.lineTo(584, 248); g.stroke();
+    k.textAlign = 'left'; k.fillStyle = INK; k.font = '700 19px ' + FONT;
+    k.fillText('환자 성명', 66, 232);
+    k.fillText(state.fields.name || '홍길동', 168, 232);
+    k.textAlign = 'right';
+    k.fillText('진료일 ' + (/^\d{4}-\d{2}-\d{2}$/.test(state.fields.accidentDate || '') ? state.fields.accidentDate : isoToday()), W - 66, 232);
+    k.textAlign = 'left'; k.fillStyle = INK_SOFT; k.font = '500 16px ' + FONT;
+    k.fillText('영수증번호 2026-00123', 66, 260);
+
+    k.strokeStyle = LINE; k.lineWidth = 1.5;
+    k.beginPath(); k.moveTo(62, 280); k.lineTo(W - 62, 280); k.stroke();
 
     var rows = [
       ['진찰료', '18,000원'],
@@ -808,70 +1090,99 @@
       ['투약료', '22,000원'],
       ['처치료', '36,000원']
     ];
-    g.font = '600 17px ' + FONT;
-    var ry = 288;
+    k.font = '600 20px ' + FONT;
+    var ry = 326;
     rows.forEach(function(r){
-      g.fillStyle = '#334155';
-      g.textAlign = 'left';
-      g.fillText(r[0], 70, ry);
-      g.fillStyle = '#14213a';
-      g.textAlign = 'right';
-      g.fillText(r[1], 570, ry);
-      ry += 44;
+      k.fillStyle = INK_SOFT;
+      k.textAlign = 'left';
+      k.fillText(r[0], 78, ry);
+      k.fillStyle = INK;
+      k.textAlign = 'right';
+      k.fillText(r[1], W - 78, ry);
+      ry += 52;
     });
 
-    g.strokeStyle = '#94a3b8';
-    g.beginPath(); g.moveTo(56, ry - 16); g.lineTo(584, ry - 16); g.stroke();
+    k.strokeStyle = LINE;
+    k.beginPath(); k.moveTo(62, ry - 20); k.lineTo(W - 62, ry - 20); k.stroke();
 
-    g.fillStyle = '#f1f5f9';
-    g.fillRect(46, ry + 2, 548, 96);
-    g.fillStyle = '#14213a';
-    g.font = '800 20px ' + FONT;
-    g.textAlign = 'left';
-    g.fillText('진료비 총액', 70, ry + 40);
-    g.textAlign = 'right';
-    g.fillText('128,000원', 570, ry + 40);
-    g.font = '700 18px ' + FONT;
-    g.fillStyle = '#0f5a34';
-    g.textAlign = 'left';
-    g.fillText('본인부담금 (환급 신청액)', 70, ry + 78);
-    g.textAlign = 'right';
-    g.fillText('42,000원', 570, ry + 78);
+    k.fillStyle = 'rgba(92,88,74,.16)';
+    k.fillRect(52, ry, W - 104, 112);
+    k.fillStyle = INK; k.font = '800 23px ' + FONT;
+    k.textAlign = 'left';
+    k.fillText('진료비 총액', 78, ry + 44);
+    k.textAlign = 'right';
+    k.fillText('128,000원', W - 78, ry + 44);
+    k.font = '700 21px ' + FONT;
+    k.textAlign = 'left';
+    k.fillText('본인부담금 (환급 신청액)', 78, ry + 86);
+    k.textAlign = 'right';
+    k.fillText('42,000원', W - 78, ry + 86);
 
-    g.save();
-    g.translate(320, 610);
-    g.rotate(-0.16);
-    g.fillStyle = 'rgba(100,116,139,0.25)';
-    g.font = '800 56px ' + FONT;
-    g.textAlign = 'center';
-    g.fillText('시안용 샘플', 0, 0);
-    g.restore();
+    k.save();
+    k.translate(W / 2, 690);
+    k.rotate(-0.16);
+    k.fillStyle = 'rgba(70,66,54,0.30)';
+    k.font = '800 64px ' + FONT;
+    k.textAlign = 'center';
+    k.fillText('시안용 샘플', 0, 0);
+    k.restore();
 
-    g.fillStyle = '#5b687c';
-    g.font = '600 14px ' + FONT;
-    g.textAlign = 'center';
-    g.fillText('이 영수증은 화면 체험용으로 만든 가짜 서류입니다.', 320, 742);
-    g.fillText('실제 보험금 청구에 사용할 수 없습니다.', 320, 766);
+    k.fillStyle = INK_SOFT;
+    k.font = '600 16px ' + FONT;
+    k.textAlign = 'center';
+    k.fillText('이 영수증은 화면 체험용으로 만든 가짜 서류입니다.', W / 2, 838);
+    k.fillText('실제 보험금 청구에 사용할 수 없습니다.', W / 2, 866);
 
-    return c.toDataURL('image/png');
+    if('filter' in g){
+      g.filter = 'blur(0.7px)';
+      g.globalAlpha = 0.94;
+      g.drawImage(ink, 0, 0);
+      g.filter = 'none';
+      g.globalAlpha = 1;
+    } else {
+      g.globalAlpha = 0.94;
+      g.drawImage(ink, 0, 0);
+      g.globalAlpha = 1;
+    }
+
+    // 3) 사진 노이즈 — 아주 옅은 점을 섞어 스캔 보정이 거미줄처럼 지워 내는 대상을 만듭니다.
+    var nd = g.getImageData(0, 0, W, H);
+    var d = nd.data;
+    var seed = 20261229;
+    for(var i = 0; i < d.length; i += 4){
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      var n = (seed / 0x7fffffff - 0.5) * 16;
+      d[i] = Math.max(0, Math.min(255, d[i] + n));
+      d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
+      d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
+    }
+    g.putImageData(nd, 0, 0);
+    return paper;
   }
 
   function addSampleReceipt(silent){
-    var dataUrl = makeSampleReceiptDataUrl();
     state.files = state.files.filter(function(f){ return !f.isSample; });
-    var approxBytes = Math.round(dataUrl.length * 0.75);
+    var paper = makeSampleReceiptCanvas();
+    var origDataUrl = paper.toDataURL('image/jpeg', SCAN_ORIG_Q);
+    var enhancedDataUrl = enhanceScanCanvas(paper).toDataURL('image/jpeg', SCAN_ENH_Q);
+    var approxBytes = Math.round(origDataUrl.length * 0.75);
     addFile({
       id: 'f' + (++fileSeq),
-      name: '샘플_진료비_영수증.png',
+      name: '샘플_진료비_영수증.jpg',
       size: approxBytes,
-      type: 'image/png',
+      type: 'image/jpeg',
       isImage: true,
       isSample: true,
-      url: dataUrl,
-      dataUrl: dataUrl
+      isId: false,
+      enhanced: true,
+      pending: false,
+      url: origDataUrl,
+      origDataUrl: origDataUrl,
+      enhancedDataUrl: enhancedDataUrl,
+      dataUrl: origDataUrl
     });
     if(!silent){
-      setMsg('msg3', '샘플 진료비 영수증을 첨부했습니다. (시안용 가짜 영수증)', 'ok');
+      setMsg('msg3', '어둡게 찍힌 샘플 진료비 영수증을 첨부했습니다(시안용 가짜 영수증 · ✨ 선명 보정 ON 기본). 카드의 버튼으로 원본과 바로 비교해 보세요.', 'ok');
     }
   }
 
@@ -885,8 +1196,55 @@
   /* ------------------------------------------------------------------ */
   function renderStep4(){
     renderStep4A();
+    renderAttachPreview();
     renderStep4B();
     renderSubmitBox();
+  }
+
+  /* 4단계 — 첨부 서류 미리보기 (PDF·요약 이미지에 실제로 들어가는 현재 상태) */
+  function renderAttachPreview(){
+    var box = $('attachPreview'), list = $('attachPreviewList');
+    if(!box || !list) return;
+    list.innerHTML = '';
+    if(state.files.length === 0){ box.hidden = true; return; }
+    box.hidden = false;
+    state.files.forEach(function(f){
+      var li = document.createElement('li');
+      var st = fileScanState(f);
+      li.className = 'attach-preview-item';
+      li.dataset.fileId = f.id;
+      li.dataset.scanState = st;
+      var thumb;
+      if(f.isImage){
+        thumb = '<img src="' + esc(fileScanSrc(f) || '') + '" alt="' + esc(f.name) + ' 미리보기"' +
+          (st === 'pending' || st === 'failed' ? '' : ' data-scan-thumb="' + esc(f.id) + '" title="눌러서 원본 ↔ 선명 보정 전환"') + '>';
+      } else {
+        thumb = '<span class="attach-preview-pdf">PDF</span>';
+      }
+      var badge, action = '';
+      if(st === 'on') badge = '<span class="scan-badge on">✨ 선명 보정 ON</span>';
+      else if(st === 'pending') badge = '<span class="scan-badge">선명 보정 준비 중…</span>';
+      else if(st === 'failed') badge = '<span class="scan-badge">원본 유지</span>';
+      else if(f.isImage) badge = '<span class="scan-badge">원본 유지</span>';
+      else badge = '<span class="scan-badge">PDF 원본</span>';
+      if(f.isImage){
+        var on = st === 'on';
+        var label = st === 'pending' ? '보정 중…' : (on ? '✨ 선명 보정 ON' : '원본');
+        var aria = st === 'pending' ? '선명 보정 준비 중' : (on ? f.name + ' 선명 보정 끄고 원본으로 보기' : f.name + ' 선명 보정 켜기');
+        action = '<button type="button" class="file-scan' + (on ? ' on' : '') + '" data-scan="' + esc(f.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '" aria-label="' + esc(aria) + '"' +
+          (st === 'pending' || st === 'failed' ? ' disabled' : '') + ' title="눌러서 원본 ↔ 선명 보정 전환">' + label + '</button>';
+      }
+      li.innerHTML = thumb +
+        '<div class="attach-preview-meta"><strong>' + esc(f.name) + '</strong>' + badge + '</div>' +
+        (action ? '<div class="attach-preview-acts">' + action + '</div>' : '');
+      list.appendChild(li);
+    });
+    list.querySelectorAll('[data-scan]').forEach(function(btn){
+      btn.addEventListener('click', function(){ toggleFileScan(btn.dataset.scan); });
+    });
+    list.querySelectorAll('[data-scan-thumb]').forEach(function(img){
+      img.addEventListener('click', function(){ toggleFileScan(img.dataset.scanThumb); });
+    });
   }
 
   /* ------------------------------------------------------------------ */
@@ -1405,8 +1763,8 @@
     var sigImg = await loadImage(sigCanvas.toDataURL('image/png'));
     var benSigImg = hasBeneficiarySig() ? await loadImage(benSigCanvas.toDataURL('image/png')) : null;
     var receiptImg = null;
-    var imgFile = state.files.find(function(f){ return f.isImage && f.url; });
-    if(imgFile){ receiptImg = await loadImage(imgFile.url); }
+    var imgFile = state.files.find(function(f){ return f.isImage && (f.enhancedDataUrl || f.origDataUrl || f.url); });
+    if(imgFile){ receiptImg = await loadImage(fileScanSrc(imgFile)); }
     var c = buildSummaryCanvas(sigImg, receiptImg, benSigImg);
     return await new Promise(function(resolve, reject){
       c.toBlob(function(blob){
@@ -1427,10 +1785,11 @@
     function p(n){ return n < 10 ? '0' + n : '' + n; }
     return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
   }
-  function hashStr(s){
+  function hashStr(s, full){
     s = String(s || '');
     var h = 5381;
-    for(var i = 0; i < s.length; i += 5){ h = ((h << 5) + h) ^ s.charCodeAt(i); }
+    var step = full ? 1 : 5;
+    for(var i = 0; i < s.length; i += step){ h = ((h << 5) + h) ^ s.charCodeAt(i); }
     return (h >>> 0).toString(36) + ':' + s.length;
   }
   function pdfStateSignature(){
@@ -1443,9 +1802,9 @@
       f.accidentDate, f.accidentPlace, f.accidentDesc, f.hospital, f.diagnosis,
       state.minor, f.legalRepName, f.legalRelation,
       state.partiesDifferent, f.contractorName, f.contractorBirth, f.contractorRrnBack, f.beneficiaryName, f.holderName,
-      state.files.map(function(x){ return [x.id, x.name, x.size]; }),
+      state.files.map(function(x){ return [x.id, x.name, x.size, x.enhanced ? 1 : 0, x.enhancedDataUrl ? 1 : 0]; }),
       isoToday(), hashStr(sig), state.beneficiarySignature, hashStr(benSig)
-    ]));
+    ]), true);
   }
 
   function bytesToDataUrl(bytes){
@@ -1529,7 +1888,8 @@
         beneficiarySignatureDataUrl: benSigDataUrl,
         signDate: isoToday(),
         attachments: state.files.map(function(f){
-          return { name: f.name, type: f.type, rawFile: f.rawFile, url: f.url, dataUrl: f.dataUrl };
+          /* 현재 선택 상태를 PDF에 넣습니다 — 보정 ON이면 enhancedDataUrl, OFF면 origDataUrl */
+          return { name: f.name, type: f.type, rawFile: f.rawFile, url: f.url, dataUrl: f.isImage ? filePdfDataUrl(f) : (f.dataUrl || '') };
         })
       });
       if(myGen !== pdfGen) return null;
@@ -2132,6 +2492,44 @@
     '</div>';
   }
 
+  /* 접수 카드용 — 보험사별 팩스번호 + [복사] (1회용 팩스는 콜센터 번호) */
+  function ciFaxDirHtml(x){
+    var ins = faxInsurersOf(x);
+    var rows = ins.map(function(g){
+      if(g.variableFax){
+        if(!g.callCenter) return '<div class="ci-faxdir-row"><b class="ci-faxdir-name">' + esc(g.name) + '</b><span class="ci-faxdir-num">1회용 팩스 · 콜센터 확인 필요</span></div>';
+        return '<div class="ci-faxdir-row"><b class="ci-faxdir-name">' + esc(g.name) + '</b><span class="ci-faxdir-num">콜센터 ' + esc(g.callCenter) + '</span>' +
+          '<button type="button" class="ci-copy" data-ci-copy="' + esc(digits(g.callCenter)) + '" data-ci-copy-label="번호 복사" title="콜센터 번호를 복사">번호 복사</button></div>';
+      }
+      if(g.fax){
+        return '<div class="ci-faxdir-row"><b class="ci-faxdir-name">' + esc(g.name) + '</b><span class="ci-faxdir-num">' + esc(g.fax) + '</span>' +
+          '<button type="button" class="ci-copy" data-ci-copy="' + esc(digits(g.fax)) + '" data-ci-copy-label="복사" title="팩스번호를 하이픈 없이 복사">복사</button></div>';
+      }
+      return '<div class="ci-faxdir-row"><b class="ci-faxdir-name">' + esc(g.name) + '</b><span class="ci-faxdir-num">팩스번호 확인 필요</span></div>';
+    }).join('');
+    return '<div class="ci-faxdir" data-ci-faxdir="' + esc(x.id) + '"><span class="ci-faxdir-cap">📠 보험사별 팩스번호</span>' + rows + '</div>';
+  }
+
+  async function handleCiCopy(btn){
+    var val = btn.getAttribute('data-ci-copy') || '';
+    var label = btn.getAttribute('data-ci-copy-label') || '복사';
+    if(!val) return;
+    var okCopy = await copyStr(val);
+    if(okCopy){
+      btn.classList.add('copied');
+      btn.textContent = '복사됨 ✓';
+      toast('복사했습니다: ' + val + ' (PC팩스·모바일팩스에 붙여넣기)' );
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(function(){
+        if(!btn.isConnected) return;
+        btn.classList.remove('copied');
+        btn.textContent = label;
+      }, 1800);
+    } else {
+      toast('복사하지 못했습니다. 번호를 길게 눌러 직접 복사해 주세요.');
+    }
+  }
+
   function ciCardHtml(x){
     var confirming = state.ci.confirmId === x.id;
     var busy = state.ci.busyId === x.id;
@@ -2151,6 +2549,7 @@
         '<span class="ci-chip">' + esc(x.claim_type || '-') + '</span>' +
       '</div>' +
       '<p class="ci-line"><span>보험사</span> ' + esc(x.insurer_names || '-') + '</p>' +
+      ciFaxDirHtml(x) +
       '<p class="ci-line"><span>파일</span> ' + esc(x.pdf_name || '청구서') + (x.pdf_size ? ' · ' + esc(fmtSize(x.pdf_size)) : '') + '</p>' +
       (faxRes ? '<p class="ci-line ci-fax-line"><span>팩스</span> 발송 접수 완료(시연 · 실제 API 연동 전) · ' + esc(fmtKst(faxRes.at)) + '</p>' : '') +
       '<div class="ci-actions">' +
@@ -2319,6 +2718,7 @@
     if((b = t.closest('[data-ci-statusf]'))){ state.ci.status = b.dataset.ciStatusf || 'all'; state.ci.confirmId = null; renderClaimInbox(); return; }
     if(t.closest('#ciRefresh') || t.closest('#ciRefreshRetry')){ loadClaimInbox(true); return; }
     if((b = t.closest('[data-ci-pdf]'))){ handleClaimPdf(b.dataset.ciPdf); return; }
+    if((b = t.closest('[data-ci-copy]'))){ handleCiCopy(b); return; }
     if((b = t.closest('[data-ci-fax]'))){ openFaxPanel(b.dataset.ciFax); return; }
     if((b = t.closest('[data-ci-fax-close]'))){ if(state.ci.faxBusy) return; state.ci.faxId = null; renderClaimInbox(); return; }
     if((b = t.closest('[data-ci-fax-go]'))){ handleFaxSimulate(b.dataset.ciFaxGo); return; }

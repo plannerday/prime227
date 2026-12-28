@@ -488,3 +488,56 @@
   #claim .ci-title{font-size:19px;}
   #claim .claim-submit-info dt{width:64px;}
 }
+
+/* =====================================================================
+   2026-12-29 — 팩스용 자동 스캔 보정 (3단계 서류 첨부 · 4단계 첨부 미리보기)
+   ===================================================================== */
+#claim .scan-note{margin:0 0 12px;display:block;border:1.5px solid #BFD5C2;background:#EEF5EE;color:#2F5A3B;border-radius:12px;padding:10px 12px;font-size:13.5px;font-weight:700;line-height:1.5;}
+#claim .scan-note b{color:#1F4A2D;font-weight:800;}
+#claim .upload-kind{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0 0 6px;}
+#claim .upload-kind label{font-size:12.5px;font-weight:800;color:#5F6F80;flex:none;}
+#claim .upload-kind select{flex:1;min-width:0;min-height:42px;border:1.5px solid #D8CDB6;border-radius:10px;background:#FFFDF8;color:#152C42;font-size:13px;font-weight:700;padding:0 30px 0 11px;appearance:none;-webkit-appearance:none;cursor:pointer;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M6 9l6 6 6-6' stroke='%2364707E' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;background-size:14px 14px;}
+#claim .scan-default-hint{margin:0 0 10px;font-size:12.5px;color:#5F6F80;line-height:1.55;}
+#claim .scan-default-hint b{color:#2E4054;font-weight:800;}
+#claim .file-item.is-image{align-items:flex-start;}
+#claim .file-item .file-thumb{width:64px;height:64px;}
+#claim .file-item.is-image .file-thumb{cursor:pointer;}
+#claim .file-item.scan-on{border-color:#9FBFA6;background:#F5FAF4;}
+#claim .file-tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+#claim .file-scan{min-height:40px;border:1.5px solid #D8CDB6;border-radius:10px;background:#fff;color:#44546A;font-size:12.5px;font-weight:800;padding:0 11px;flex:none;line-height:1.2;white-space:nowrap;}
+#claim .file-scan.on{border-color:#3F6B4A;background:#E8F1E7;color:#2F5A3B;}
+#claim .file-scan[disabled]{opacity:.55;cursor:default;}
+#claim .file-tools .file-remove{min-height:40px;margin-left:auto;flex:none;}
+#claim .scan-badge{display:inline-flex;align-self:flex-start;font-size:11.5px;font-weight:800;color:#5F6F80;background:#F3F0E8;border:1px solid #E3D9C7;border-radius:999px;padding:2px 8px;line-height:1.4;white-space:nowrap;}
+#claim .scan-badge.on{color:#2F5A3B;background:#E8F1E7;border-color:#BFD5C2;}
+/* 4단계 첨부 서류 미리보기 */
+#claim .attach-preview{margin-top:12px;border:1.5px solid #E3D9C7;border-radius:12px;background:#FFFDF8;padding:11px 12px;}
+#claim .attach-preview-title{margin:0 0 8px;font-size:13px;font-weight:800;color:#0B2035;line-height:1.45;}
+#claim .attach-preview-title span{font-weight:600;color:#64707E;font-size:12px;}
+#claim .attach-preview-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px;}
+#claim .attach-preview-item{display:flex;align-items:center;gap:10px;}
+#claim .attach-preview-item img{width:58px;height:58px;border-radius:8px;object-fit:cover;border:1px solid #E3D9C7;background:#fff;flex:none;cursor:pointer;}
+#claim .attach-preview-pdf{width:58px;height:58px;border-radius:8px;border:1px solid #E3D9C7;background:#fff;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#5F6F80;flex:none;}
+#claim .attach-preview-meta{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;}
+#claim .attach-preview-meta strong{font-size:13px;font-weight:700;color:#152C42;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#claim .attach-preview-acts{display:flex;gap:6px;flex:none;}
+@media (max-width:420px){
+  #claim .attach-preview-item{flex-wrap:wrap;}
+  #claim .attach-preview-acts{width:100%;}
+  #claim .attach-preview-acts .file-scan{flex:1;}
+}
+
+/* 접수 카드 — 보험사별 팩스번호 + [복사] (PC팩스·모바일팩스 붙여넣기용) */
+#claim .ci-faxdir{margin:0 0 6px;padding:8px 10px;border:1px solid #E2D3B4;background:#FFFBF2;border-radius:10px;display:flex;flex-direction:column;gap:5px;}
+#claim .ci-faxdir-cap{font-size:11.5px;font-weight:800;color:#8A6A31;letter-spacing:.2px;line-height:1.3;}
+#claim .ci-faxdir-row{display:flex;align-items:center;gap:5px 8px;flex-wrap:wrap;font-size:13px;line-height:1.4;}
+#claim .ci-faxdir-name{font-weight:800;color:#0B2035;flex:none;}
+#claim .ci-faxdir-num{font-weight:700;color:#152C42;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+#claim .ci-copy{margin-left:auto;min-height:38px;padding:0 11px;border:1.5px solid #D8CDB6;border-radius:8px;background:#fff;color:#1E3448;font-size:12.5px;font-weight:800;white-space:nowrap;flex:none;line-height:1.2;}
+#claim .ci-copy:hover{background:#FBF4E4;}
+#claim .ci-copy.copied{border-color:#3F6B4A;background:#E8F1E7;color:#2F5A3B;}
+@media (max-width:420px){
+  #claim .ci-faxdir-row{font-size:12.5px;}
+  #claim .ci-copy{min-height:40px;}
+}
