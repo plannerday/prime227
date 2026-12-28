@@ -104,7 +104,7 @@
     q: '',
     sort: 'recent',
     session: null,
-    view: 'home',     // 'home' | 'board' | 'about' | 'selfcheck' | 'silson' | 'dispute' | 'faq' | 'claimdocs' | 'newyear' | 'inquiry'
+    view: 'home',     // 'home' | 'board' | 'about' | 'selfcheck' | 'silson' | 'dispute' | 'faq' | 'claimdocs' | 'newyear' | 'inquiry' | 'claim'
     qcStep: 1,
     sl: { gen: 0, prem: 0, freq: 'low' },
     dq: { cat: '전체', q: '', open: null },
@@ -125,7 +125,7 @@
   };
 
   /* 도구(섹션)로 전환되는 뷰 목록 */
-  const TOOL_VIEWS = ['selfcheck', 'silson', 'dispute', 'faq', 'claimdocs', 'newyear', 'inquiry'];
+  const TOOL_VIEWS = ['selfcheck', 'silson', 'dispute', 'faq', 'claimdocs', 'newyear', 'inquiry', 'claim'];
 
   /* 2026-12-22 상단 메뉴 고정 + 본문 뷰 전환
      · 헤더는 그대로 두고, 메뉴를 누르면 아래 본문 영역만 그 화면으로 바꿉니다.
@@ -142,10 +142,14 @@
     faq:       ['#faq'],
     claimdocs: ['#claimdocs'],
     newyear:   ['#newyear'],
-    inquiry:   ['#inquiry']
+    inquiry:   ['#inquiry'],
+    claim:     ['#claim']
   };
   const VIEW_SECS = ['#hero', '#homeInquiries', '#profiles', '#qcTeaser', '#quickRow', '#board',
-    '#selfcheck', '#silson', '#dispute', '#faq', '#claimdocs', '#newyear', '#inquiry'];
+    '#selfcheck', '#silson', '#dispute', '#faq', '#claimdocs', '#newyear', '#inquiry', '#claim'];
+
+  /* 고객용 간편청구 공유 링크 — 버튼으로 복사해 카톡 등으로 보냅니다 */
+  const CLAIM_SHARE_URL = 'https://plannerday.github.io/prime227/#claim';
   /* 공유 링크(#claimdocs · #newyear …)로 열 수 있는 뷰 */
   const HASH_VIEWS = TOOL_VIEWS.concat(['about']);
 
@@ -390,7 +394,64 @@
         </div>
         <span class="hd-cap">직원 전용 · 로그인하면 글쓰기가 열립니다</span>`;
     }
+    syncClaimStaff();
     syncScrollPad();
+  }
+
+  /* 간편청구(#claim) 화면의 1안/2안 분기.
+     · 비로그인(고객): 1안(PDF 전달형)만 — 1·2안 전환 탭과 2안 UI는 숨김
+     · 직원 로그인(지사장·설계사·관리자): 1안 · PDF 전달 / 2안 · 직원 전용 팩스(시연/준비중) 탭을 함께 노출 */
+  function syncClaimStaff() {
+    const staff = !!(window.DB && DB.isStaff());
+    const sec = $('#claim');
+    if (sec) sec.setAttribute('data-staff', staff ? '1' : '0');
+    if (window.PRIME_CLAIM && typeof window.PRIME_CLAIM.setStaff === 'function') {
+      window.PRIME_CLAIM.setStaff(staff);
+    } else {
+      const tabs = $('#claimTabs');
+      if (tabs) tabs.hidden = !staff;
+      $$('#claim .claim-staff-only').forEach((el) => { el.hidden = !staff; });
+    }
+  }
+
+  /* 고객용 간편청구 링크 복사 — 클립보드에 복사하고 버튼 상태(복사됐어요)로 알립니다 (alert 사용 안 함) */
+  let claimCopyTimer = null;
+  async function copyClaimLink() {
+    const btn = $('#claimLinkCopy');
+    const st = $('#claimLinkCopyState');
+    const baseLabel = '고객용 간편청구 링크 복사';
+    let ok = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(CLAIM_SHARE_URL);
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    if (!ok) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = CLAIM_SHARE_URL;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+        document.body.appendChild(ta);
+        ta.focus(); ta.select();
+        ok = document.execCommand('copy');
+        ta.remove();
+      } catch (e2) { ok = false; }
+    }
+    if (btn) {
+      const lab = $('#claimLinkCopyLabel') || btn;
+      btn.classList.toggle('copied', ok);
+      lab.textContent = ok ? '복사됐어요 ✓' : baseLabel;
+      clearTimeout(claimCopyTimer);
+      claimCopyTimer = setTimeout(() => {
+        btn.classList.remove('copied');
+        lab.textContent = baseLabel;
+        if (st) st.textContent = '';
+      }, 2600);
+    }
+    if (st) st.textContent = ok ? '복사됐어요 — 카톡에 붙여넣어 보내세요.' : '복사가 막혔어요. 주소창의 링크를 복사해 주세요: ' + CLAIM_SHARE_URL;
+    if (st && !ok) st.classList.add('err'); else if (st) st.classList.remove('err');
   }
 
   function focusBoard() {
@@ -838,6 +899,8 @@
       } catch (e) { /* 파일 모드 등 해시를 바꿀 수 없는 환경은 건너뜁니다 */ }
     }
     /* 화면을 바꾸면 스크롤을 맨 위(헤더 아래 첫 화면)로 되돌립니다 */
+    /* 간편청구 화면은 로그인 상태에 따라 1안/2안 탭을 숨기거나 보여 줍니다 */
+    if (name === 'claim') syncClaimStaff();
     if (!opts || opts.scroll !== false) scrollTopSmooth();
     /* 홈 화면에 들어오면 최근 문의 카드를 최신 상태로 맞춥니다 */
     if (name === 'home') { renderHomeInquiries(); refreshHomeInquiriesQuiet(); }
@@ -3904,6 +3967,10 @@
       showView('inquiry');
       renderInquiry();
     });
+    const claimEasy = $('#claimEasyBtn');
+    if (claimEasy) claimEasy.addEventListener('click', () => showView('claim'));
+    const claimCopy = $('#claimLinkCopy');
+    if (claimCopy) claimCopy.addEventListener('click', copyClaimLink);
     const claimTeaser = $('#claimTeaserBtn');
     if (claimTeaser) claimTeaser.addEventListener('click', () => showView('claimdocs'));
     const nyTeaser = $('#newYearTeaserBtn');
@@ -3930,6 +3997,12 @@
     const startView = (location.hash || '').replace(/^#/, '');
     if (VIEWS[startView] && startView !== 'home') showView(startView, { hash: false, scroll: false });
     else showView('home', { hash: false, scroll: false });
+    /* 주소의 해시(#claim · #claimdocs …)가 바뀌면 해당 화면으로 (뒤로가기·직접 링크 대응) */
+    window.addEventListener('hashchange', () => {
+      const key = (location.hash || '').replace(/^#/, '');
+      if (key && VIEWS[key] && key !== 'home') { if (state.view !== key) showView(key, { hash: false, scroll: false }); }
+      else if (!key && state.view !== 'home') showView('home', { hash: false, scroll: false });
+    });
     boot().then(() => {
       document.documentElement.setAttribute('data-app-ready', '1');
     }).catch((e) => {

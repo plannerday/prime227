@@ -1,0 +1,1660 @@
+/* claim-app.js — 간편 보험금 청구 (work/claim-demo-repo/index.html 에서 자동 이식 · work/build-prime227-claim.py) */
+(function(){
+  'use strict';
+
+  /* ------------------------------------------------------------------ */
+  /* 데이터                                                              */
+  /* ------------------------------------------------------------------ */
+  var CLAIM_TYPES = [
+    { id:'disease',   label:'질병',     sub:'아파서 진료' },
+    { id:'injury',    label:'상해',     sub:'다쳐서 진료' },
+    { id:'auto',      label:'교통사고', sub:'운전자·교통 상해' },
+    { id:'dental',    label:'치아',     sub:'치과 치료' },
+    { id:'liability', label:'배상·재물', sub:'부딪힘·파손' },
+    { id:'pet',       label:'펫',       sub:'반려동물 진료' }
+  ];
+
+  var INSURERS = [
+    { id:'samsung', name:'삼성화재',      fax:'0505-162-0872' },
+    { id:'hyundai', name:'현대해상',      fax:'0507-774-6060' },
+    { id:'db',      name:'DB손해보험',    fax:'0505-181-4862' },
+    { id:'kb',      name:'KB손해보험',    fax:'0505-136-6500' },
+    { id:'meritz',  name:'메리츠화재',    fax:'0505-021-3400' },
+    { id:'hanwha',  name:'한화손해보험',  fax:'0502-779-1004' },
+    { id:'lotte',   name:'롯데손해보험',  fax:'0507-333-9999' },
+    { id:'nh',      name:'NH농협손해보험', fax:'0505-060-7000' },
+    { id:'samsunglife', name:'삼성생명', fax:'', variableFax:true, callCenter:'1588-3114' },
+    { id:'epost',   name:'우체국보험',   fax:'', variableFax:true, callCenter:'1599-0100' }
+  ];
+
+  var COST_PER_PAGE = 50;
+
+  var state = {
+    mode: '1',
+    staff: false,
+    step: 1,
+    claimType: 'disease',
+    insurers: new Set(),
+    minor: false,
+    partiesDifferent: false,
+    fields: { name:'', birth:'', rrnBack:'', phone:'', bank:'', account:'', accidentDate:'', accidentPlace:'', accidentDesc:'', hospital:'', diagnosis:'',
+              legalRepName:'', legalRelation:'부', contractorName:'', contractorBirth:'', contractorRrnBack:'', beneficiaryName:'', holderName:'' },
+    varFax: {},
+    signature: false,
+    beneficiarySignature: false,
+    files: [],
+    consent: false,
+    sending: false
+  };
+  var sendStatus = {};   // insurerId -> {status:'idle'|'sending'|'done', text:string}
+  var sendGen = 0;
+  var shareBusy = false;
+  var fileSeq = 0;
+
+  var ROOT = document.getElementById('claim');
+  function $(id){ return document.getElementById(id); }
+  function qsa(sel){ return ROOT ? Array.prototype.slice.call(ROOT.querySelectorAll(sel)) : []; }
+  function qs(sel){ return ROOT ? ROOT.querySelector(sel) : null; }
+  function esc(s){
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+  function digits(s){ return String(s || '').replace(/\D/g, ''); }
+  function wait(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+  var toastTimer = null;
+  function toast(msg){
+    var t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ t.classList.remove('show'); }, 3200);
+  }
+
+  function setMsg(id, text, kind){
+    var el = $(id);
+    el.textContent = text;
+    el.className = 'step-msg' + (kind === 'err' ? ' err' : kind === 'info' ? ' info' : '');
+    el.hidden = false;
+  }
+  function clearMsg(id){ var el = $(id); if(el){ el.hidden = true; el.textContent = ''; } }
+
+  function getClaimType(){ return CLAIM_TYPES.find(function(t){ return t.id === state.claimType; }) || CLAIM_TYPES[0]; }
+  function selectedInsurers(){ return INSURERS.filter(function(i){ return state.insurers.has(i.id); }); }
+  function variableFaxInsurers(){ return selectedInsurers().filter(function(i){ return i.variableFax; }); }
+  function faxOf(ins){ return ins.variableFax ? String(state.varFax[ins.id] || '').trim() : ins.fax; }
+  function faxLabel(ins){ return faxOf(ins) || '콜센터 발급 번호'; }
+  function pagesPerInsurer(){ return 1 + state.files.length; }
+  function totalPages(){ return selectedInsurers().length * pagesPerInsurer(); }
+  function estimatedCost(){ return totalPages() * COST_PER_PAGE; }
+  function formatDateKR(){
+    var d = new Date();
+    return d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '.';
+  }
+  function dateStamp(){
+    var d = new Date();
+    function p(n){ return n < 10 ? '0' + n : '' + n; }
+    return '' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate());
+  }
+  function fmtDateDot(iso){
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+    if(!m) return '';
+    return m[1] + '. ' + Number(m[2]) + '. ' + Number(m[3]) + '.';
+  }
+  function orDash(v){ v = String(v == null ? '' : v).trim(); return v || '-'; }
+  function bankAccountLine(){
+    return [state.fields.bank, state.fields.account].filter(function(v){ return v && String(v).trim(); }).join(' ') || '-';
+  }
+  function holderDisplayName(){
+    var f = state.fields;
+    if(state.partiesDifferent){
+      var h = (f.holderName || '').trim();
+      if(h) return h;
+      var b = (f.beneficiaryName || '').trim();
+      if(b) return b;
+    }
+    return (f.name || '').trim();
+  }
+  function specialPartiesOk(){
+    var f = state.fields;
+    if(!state.partiesDifferent) return true;
+    var hasName = (f.contractorName || '').trim().length >= 2 || (f.beneficiaryName || '').trim().length >= 2;
+    var cb = digits(f.contractorBirth).length, ck = digits(f.contractorRrnBack).length;
+    var rrnOk = (cb === 0 && ck === 0) || (cb === 6 && ck === 7);
+    return hasName && rrnOk;
+  }
+  function specialMinorOk(){
+    return !state.minor || (state.fields.legalRepName || '').trim().length >= 2;
+  }
+  function beneficiaryNameVal(){ return (state.fields.beneficiaryName || '').trim(); }
+  /* 수익자 성명을 입력했으면 보험수익자 서명 패드를 펼치고 서명을 받습니다. 계약자만 입력한 경우에는 요구하지 않습니다. */
+  function beneficiarySigRequired(){ return !!state.partiesDifferent && beneficiaryNameVal().length > 0; }
+  function beneficiaryDiffers(){ return beneficiarySigRequired() && beneficiaryNameVal() !== (state.fields.name || '').trim(); }
+  function hasBeneficiarySig(){ return beneficiaryDiffers() && state.beneficiarySignature === true; }
+
+  /* ------------------------------------------------------------------ */
+  /* 단계 이동 및 검증                                                   */
+  /* ------------------------------------------------------------------ */
+  function stepOk(step){
+    if(step === 1) return state.insurers.size > 0;
+    if(step === 2){
+      return state.fields.name.trim().length >= 2 &&
+             digits(state.fields.birth).length === 6 &&
+             digits(state.fields.rrnBack).length === 7 &&
+             digits(state.fields.phone).length >= 9 && digits(state.fields.phone).length <= 11 &&
+             digits(state.fields.account).length >= 6 &&
+             state.fields.accidentPlace.trim().length > 0 &&
+             specialMinorOk() && specialPartiesOk() &&
+             state.signature === true &&
+             (!beneficiarySigRequired() || state.beneficiarySignature === true);
+    }
+    if(step === 3) return state.files.length > 0;
+    return true;
+  }
+
+  function validateStep(step){
+    if(step === 1){
+      if(state.insurers.size === 0){
+        setMsg('msg1', '보험사를 1곳 이상 선택해 주세요.', 'err');
+        return false;
+      }
+      var vars = variableFaxInsurers();
+      for(var i = 0; i < vars.length; i++){
+        var vin = vars[i];
+        var vd = digits(state.varFax[vin.id]).length;
+        if(vd < 9 || vd > 12){
+          setMsg('msg1', vin.name + ' 1회용 팩스번호를 입력해 주세요. 콜센터(' + vin.callCenter + ')에서 본인인증 후 받은 번호입니다.', 'err');
+          var vel = $('vf_' + vin.id);
+          if(vel){ vel.focus(); vel.scrollIntoView({ block:'center', behavior:'smooth' }); }
+          return false;
+        }
+      }
+      return true;
+    }
+    if(step === 2){
+      var f = state.fields;
+      var err = '', focusEl = null, scrollEl = null;
+      if(f.name.trim().length < 2){ err = '성명을 입력해 주세요.'; focusEl = 'fName'; }
+      else if(digits(f.birth).length !== 6){ err = '주민등록번호 앞 6자리를 숫자 6자리로 입력해 주세요.'; focusEl = 'fBirth'; }
+      else if(digits(f.rrnBack).length !== 7){ err = '주민등록번호 뒷자리 7자리를 숫자로 입력해 주세요.'; focusEl = 'fBirthBack'; }
+      else if(digits(f.phone).length < 9 || digits(f.phone).length > 11){ err = '연락처를 정확히 입력해 주세요. (예: 010-1234-5678)'; focusEl = 'fPhone'; }
+      else if(digits(f.account).length < 6){ err = '환급받을 계좌번호를 입력해 주세요.'; focusEl = 'fAccount'; }
+      else if(state.minor && (f.legalRepName || '').trim().length < 2){ err = '미성년자(자녀) 청구는 법정대리인 성명을 입력해 주세요.'; focusEl = 'fLegalName'; }
+      else if(state.partiesDifferent && (f.contractorName || '').trim().length < 2 && (f.beneficiaryName || '').trim().length < 2){ err = '계약자 또는 수익자 성명 중 하나 이상을 입력해 주세요.'; focusEl = 'fContractorName'; }
+      else if(state.partiesDifferent && (digits(f.contractorBirth).length || digits(f.contractorRrnBack).length) && !(digits(f.contractorBirth).length === 6 && digits(f.contractorRrnBack).length === 7)){ err = '계약자 주민등록번호는 앞 6자리와 뒤 7자리를 함께 입력하거나 모두 비워 주세요.'; focusEl = digits(f.contractorBirth).length === 6 ? 'fContractorRrnBack' : 'fContractorBirth'; }
+      else if(!f.accidentPlace.trim()){ err = '사고장소를 입력해 주세요. (예: 자택)'; focusEl = 'fAccPlace'; }
+      else if(!state.signature){ err = state.minor ? '아래 서명 패드에 법정대리인이 손가락으로 서명해 주세요.' : '아래 서명 패드에 손가락으로 서명해 주세요.'; }
+      else if(beneficiarySigRequired() && !state.beneficiarySignature){ err = '보험수익자가 손가락으로 서명해 주세요'; scrollEl = 'benSigCanvas'; }
+      if(err){
+        setMsg('msg2', err, 'err');
+        if(focusEl){ var el = $(focusEl); if(el){ el.focus(); } } else { $(scrollEl || 'sigCanvas').scrollIntoView({block:'center', behavior:'smooth'}); }
+        return false;
+      }
+      return true;
+    }
+    if(step === 3){
+      if(state.files.length === 0){
+        setMsg('msg3', '진료비 영수증 등 서류를 1건 이상 첨부해 주세요. 샘플 영수증 버튼으로도 체험할 수 있습니다.', 'err');
+        return false;
+      }
+      return true;
+    }
+    return true;
+  }
+
+  function refreshStepper(){
+    qsa('.stepper button').forEach(function(b){
+      var s = Number(b.dataset.step);
+      if(s === state.step){ b.setAttribute('aria-current', 'step'); }
+      else { b.removeAttribute('aria-current'); }
+      b.classList.toggle('done', s < 4 && s !== state.step && stepOk(s));
+    });
+  }
+
+  function setStep(n){
+    state.step = n;
+    for(var i = 1; i <= 4; i++){
+      var sec = $('step' + i);
+      if(sec){ sec.hidden = (i !== n); }
+    }
+    refreshStepper();
+    if(n === 4){ renderStep4(); }
+    if(ROOT && ROOT.scrollIntoView){ ROOT.scrollIntoView({ block: 'start', behavior: 'auto' }); } else { window.scrollTo({ top: 0, behavior: 'auto' }); }
+  }
+
+  function requestStep(target){
+    if(target === state.step) return;
+    if(target > state.step){
+      for(var s = state.step; s < target; s++){
+        if(state.step !== s) setStep(s);
+        if(!validateStep(s)) return;
+      }
+    }
+    setStep(target);
+  }
+
+  qsa('.stepper button').forEach(function(b){
+    b.addEventListener('click', function(){ requestStep(Number(b.dataset.step)); });
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* 1단계 : 청구 유형 + 보험사                                          */
+  /* ------------------------------------------------------------------ */
+  qsa('.type-btn').forEach(function(b){
+    b.addEventListener('click', function(){
+      state.claimType = b.dataset.type;
+      qsa('.type-btn').forEach(function(x){
+        x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+      });
+      clearMsg('msg1');
+      if(state.step === 4) renderStep4();
+    });
+  });
+
+  function renderInsurers(){
+    var q = ($('insSearch').value || '').trim().toLowerCase();
+    var list = $('insList');
+    list.innerHTML = '';
+    var filtered = INSURERS.filter(function(i){
+      if(!q) return true;
+      if(i.name.toLowerCase().indexOf(q) !== -1) return true;
+      if(i.fax && i.fax.indexOf(q) !== -1) return true;
+      if(i.variableFax && '1회용 가상 팩스 콜센터'.indexOf(q) !== -1) return true;
+      return false;
+    });
+    if(filtered.length === 0){
+      var p = document.createElement('p');
+      p.className = 'note-empty';
+      p.textContent = '검색 결과가 없습니다. 다른 이름으로 검색해 보세요.';
+      list.appendChild(p);
+    } else {
+      filtered.forEach(function(i){
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'ins-btn';
+        b.dataset.id = i.id;
+        b.setAttribute('aria-pressed', state.insurers.has(i.id) ? 'true' : 'false');
+        var faxHtml = i.variableFax
+          ? '<span class="fax var"><em>1회용</em>콜센터 발급</span>'
+          : '<span class="fax"><em>팩스</em>' + esc(i.fax) + '</span>';
+        b.innerHTML = '<span class="iname"><span class="tick" aria-hidden="true">✓</span>' + esc(i.name) + '</span>' + faxHtml;
+        b.addEventListener('click', function(){ toggleInsurer(i.id); });
+        list.appendChild(b);
+      });
+    }
+    updateInsCount();
+    renderVarFaxPanel();
+  }
+
+  function renderVarFaxPanel(){
+    var panel = $('varFaxPanel');
+    var vars = variableFaxInsurers();
+    if(vars.length === 0){
+      panel.hidden = true;
+      panel.innerHTML = '';
+      return;
+    }
+    panel.hidden = false;
+    var html = '<h3>콜센터에서 받은 1회용 팩스번호 입력</h3>' +
+      '<p class="vf-hint">삼성생명·우체국보험은 고정 팩스번호 없이, 콜센터 본인인증 후 발급되는 1회용(가상) 번호로만 접수합니다. 통화 후 받은 번호를 적어 주세요. 유효시간이 짧아 발급 직후 보내야 합니다.</p>';
+    vars.forEach(function(ins){
+      var val = state.varFax[ins.id] || '';
+      html += '<label class="field-label" for="vf_' + ins.id + '">' + esc(ins.name) + ' 1회용 팩스번호 <small>콜센터 ' + esc(ins.callCenter) + '</small></label>' +
+              '<input class="input" id="vf_' + ins.id + '" data-vf="' + ins.id + '" type="tel" inputmode="tel" placeholder="예: 0505-123-4567" maxlength="15" autocomplete="off" value="' + esc(val) + '">';
+    });
+    panel.innerHTML = html;
+    panel.querySelectorAll('[data-vf]').forEach(function(inp){
+      inp.addEventListener('input', function(){
+        state.varFax[inp.dataset.vf] = inp.value;
+        clearMsg('msg1');
+      });
+    });
+  }
+
+  function updateInsCount(){
+    $('insCount').textContent = state.insurers.size + '곳 선택';
+    if(state.step === 1){ refreshStepper(); }
+  }
+
+  function toggleInsurer(id){
+    if(state.insurers.has(id)) state.insurers.delete(id); else state.insurers.add(id);
+    var btn = qs('.ins-btn[data-id="' + id + '"]');
+    if(btn){ btn.setAttribute('aria-pressed', state.insurers.has(id) ? 'true' : 'false'); }
+    updateInsCount();
+    renderVarFaxPanel();
+    clearMsg('msg1');
+    if(state.step === 4) renderStep4();
+  }
+
+  $('insSearch').addEventListener('input', function(){
+    renderInsurers();
+  });
+
+  $('next1').addEventListener('click', function(){
+    if(validateStep(1)) setStep(2);
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* 2단계 : 인적사항 + 서명                                             */
+  /* ------------------------------------------------------------------ */
+  var fieldMap = { name:'fName', birth:'fBirth', rrnBack:'fBirthBack', phone:'fPhone', account:'fAccount',
+                   accidentDate:'fAccDate', accidentPlace:'fAccPlace', accidentDesc:'fAccDesc', hospital:'fHospital', diagnosis:'fDiagnosis',
+                   legalRepName:'fLegalName', contractorName:'fContractorName', contractorBirth:'fContractorBirth',
+                   contractorRrnBack:'fContractorRrnBack', beneficiaryName:'fBenefName', holderName:'fHolderName' };
+  Object.keys(fieldMap).forEach(function(k){
+    var el = $(fieldMap[k]);
+    el.addEventListener('input', function(){
+      if(k === 'contractorBirth' || k === 'contractorRrnBack'){
+        var d = digits(el.value);
+        var lim = k === 'contractorBirth' ? 6 : 7;
+        if(el.value !== d.slice(0, lim)) el.value = d.slice(0, lim);
+      }
+      state.fields[k] = el.value;
+      if(k === 'beneficiaryName'){ syncSpecialUi(); }
+      clearMsg('msg2');
+      refreshStepper();
+    });
+  });
+
+  /* 법정대리인(미성년자)·계약자/수익자 다름 토글 */
+  function syncSpecialUi(){
+    var minor = !!state.minor, diff = !!state.partiesDifferent;
+    $('minorBox').hidden = !minor;
+    $('partiesBox').hidden = !diff;
+    qsa('.checkline').forEach(function(l){
+      var cb = l.querySelector('input[type="checkbox"]');
+      l.classList.toggle('on', !!(cb && cb.checked));
+    });
+    $('sigLabel').textContent = minor ? '법정대리인 자필 서명' : '자필 서명';
+    $('sigPh').textContent = minor ? '법정대리인 서명을 여기에 손가락으로 서명해 주세요' : '여기에 손가락으로 서명해 주세요';
+    var benReq = beneficiarySigRequired();
+    var hint = $('sigModeHint');
+    if(hint){
+      if(minor){ hint.hidden = false; hint.textContent = '피보험자(자녀) 대신 법정대리인이 서명합니다. 법정대리인(서명) 칸(1·5·6쪽)에도 같은 서명이 찍힙니다.'; }
+      else if(diff && benReq){ hint.hidden = false; hint.textContent = '피보험자 본인의 서명입니다. 보험수익자 서명은 아래 [보험수익자 자필 서명] 패드에 따로 받습니다.'; }
+      else { hint.hidden = true; hint.textContent = ''; }
+    }
+    var st = $('sigStatus');
+    if(st){
+      st.textContent = state.signature ? (minor ? '법정대리인 서명이 입력되었습니다' : '서명이 입력되었습니다') : '아직 서명이 없습니다';
+      st.classList.toggle('ok', !!state.signature);
+    }
+    $('benSigBlock').hidden = !benReq;
+    $('benSigPh').hidden = !!state.beneficiarySignature;
+    $('benSigWrap').classList.toggle('has-sig', !!state.beneficiarySignature);
+    var bst = $('benSigStatus');
+    if(bst){
+      bst.textContent = state.beneficiarySignature ? '보험수익자 서명이 입력되었습니다' : '아직 보험수익자 서명이 없습니다';
+      bst.classList.toggle('ok', !!state.beneficiarySignature);
+    }
+    $('docGuide').classList.toggle('minor-on', minor);
+    $('docMinor').hidden = !minor;
+  }
+
+  $('chkMinor').addEventListener('change', function(){
+    state.minor = $('chkMinor').checked;
+    if(state.minor){
+      if(!$('fLegalRel').value) $('fLegalRel').value = '부';
+      state.fields.legalRelation = $('fLegalRel').value;
+    }
+    syncSpecialUi();
+    clearMsg('msg2');
+    refreshStepper();
+    if(state.minor) $('fLegalName').focus();
+  });
+  $('fLegalRel').addEventListener('change', function(){
+    state.fields.legalRelation = $('fLegalRel').value;
+    clearMsg('msg2');
+    refreshStepper();
+  });
+  $('chkParties').addEventListener('change', function(){
+    state.partiesDifferent = $('chkParties').checked;
+    syncSpecialUi();
+    clearMsg('msg2');
+    refreshStepper();
+    if(state.partiesDifferent) $('fContractorName').focus();
+  });
+
+  function syncBankFromUi(){
+    var sel = $('fBank');
+    var custom = $('fBankCustom');
+    if(sel.value === '__direct__'){
+      custom.hidden = false;
+      state.fields.bank = custom.value.trim();
+    } else {
+      custom.hidden = true;
+      state.fields.bank = sel.value;
+    }
+  }
+  $('fBank').addEventListener('change', function(){
+    syncBankFromUi();
+    clearMsg('msg2');
+    refreshStepper();
+    if($('fBank').value === '__direct__'){ $('fBankCustom').focus(); }
+  });
+  $('fBankCustom').addEventListener('input', function(){
+    if($('fBank').value === '__direct__'){
+      state.fields.bank = $('fBankCustom').value.trim();
+    }
+    clearMsg('msg2');
+    refreshStepper();
+  });
+
+  var sigCanvas = $('sigCanvas');
+  var benSigCanvas = $('benSigCanvas');
+
+  /* 서명 패드 공통 — 캔버스에 손가락/마우스로 그리기 (피보험자용·보험수익자용 둘 다 사용) */
+  function setupPad(canvas, onFirstStroke){
+    var ctx = canvas.getContext('2d');
+    function blank(){
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    function point(e){
+      var r = canvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - r.left) * (canvas.width / r.width),
+        y: (e.clientY - r.top) * (canvas.height / r.height)
+      };
+    }
+    var drawing = false, last = null;
+    canvas.addEventListener('pointerdown', function(e){
+      e.preventDefault();
+      try { canvas.setPointerCapture(e.pointerId); } catch(err){}
+      drawing = true;
+      last = point(e);
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      onFirstStroke();
+      clearMsg('msg2');
+    });
+    canvas.addEventListener('pointermove', function(e){
+      if(!drawing) return;
+      e.preventDefault();
+      var p = point(e);
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(last.x, last.y);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+      last = p;
+    });
+    ['pointerup','pointercancel','lostpointercapture'].forEach(function(ev){
+      canvas.addEventListener(ev, function(){ drawing = false; last = null; });
+    });
+    return { ctx: ctx, blank: blank };
+  }
+
+  var sigPad = setupPad(sigCanvas, function(){ if(!state.signature){ setSignedUI(true); } });
+  var sigCtx = sigPad.ctx;
+
+  function paintSigBlank(){
+    sigPad.blank();
+  }
+
+  function setSignedUI(signed){
+    state.signature = signed;
+    $('sigPh').hidden = signed;
+    $('sigWrap').classList.toggle('has-sig', signed);
+    syncSpecialUi();
+    refreshStepper();
+  }
+
+  function resetSigCanvas(){
+    paintSigBlank();
+    setSignedUI(false);
+  }
+
+  var benSigPad = setupPad(benSigCanvas, function(){ if(!state.beneficiarySignature){ setBenSignedUI(true); } });
+
+  function paintBenSigBlank(){
+    benSigPad.blank();
+  }
+
+  function setBenSignedUI(signed){
+    state.beneficiarySignature = signed;
+    $('benSigPh').hidden = signed;
+    $('benSigWrap').classList.toggle('has-sig', signed);
+    syncSpecialUi();
+    refreshStepper();
+  }
+
+  function resetBenSigCanvas(){
+    paintBenSigBlank();
+    setBenSignedUI(false);
+  }
+
+  $('btnSigClear').addEventListener('click', function(){
+    resetSigCanvas();
+    clearMsg('msg2');
+  });
+
+  $('btnBenSigClear').addEventListener('click', function(){
+    resetBenSigCanvas();
+    clearMsg('msg2');
+  });
+
+  function drawDemoSignature(){
+    paintSigBlank();
+    var g = sigCtx;
+    g.strokeStyle = '#111827';
+    g.fillStyle = '#111827';
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+
+    function stroke(pts, w){
+      g.lineWidth = w || 7;
+      g.beginPath();
+      g.moveTo(pts[0][0], pts[0][1]);
+      for(var i = 1; i < pts.length - 1; i++){
+        var xc = (pts[i][0] + pts[i + 1][0]) / 2;
+        var yc = (pts[i][1] + pts[i + 1][1]) / 2;
+        g.quadraticCurveTo(pts[i][0], pts[i][1], xc, yc);
+      }
+      var l = pts[pts.length - 1];
+      g.lineTo(l[0], l[1]);
+      g.stroke();
+    }
+    function ell(cx, cy, rx, ry, a0, a1, w){
+      g.lineWidth = w || 7;
+      g.beginPath();
+      g.ellipse(cx, cy, rx, ry, 0, a0, a1);
+      g.stroke();
+    }
+
+    // 홍
+    stroke([[152,66],[160,72],[154,79]], 6);
+    stroke([[118,100],[150,96],[184,98],[210,95]], 7);
+    ell(164, 131, 22, 19, -0.4, 5.5, 7);
+    stroke([[112,178],[160,175],[214,177]], 7);
+    ell(164, 222, 28, 22, -0.3, 5.6, 7);
+    // 길
+    stroke([[300,84],[345,79],[362,90],[354,136],[340,164]], 7);
+    stroke([[436,70],[438,130],[433,212]], 7);
+    stroke([[306,168],[384,160],[350,192],[392,198],[348,228],[402,238],[414,252]], 7);
+    // 동
+    stroke([[548,80],[524,84],[521,122],[556,124]], 7);
+    stroke([[512,170],[568,166],[628,168]], 7);
+    stroke([[572,166],[573,142]], 6);
+    ell(570, 218, 30, 23, -0.3, 5.6, 7);
+    // 마무리 밑줄
+    stroke([[250,276],[380,266],[520,274],[690,262]], 5);
+
+    setSignedUI(true);
+    clearMsg('msg2');
+  }
+
+  $('prev2').addEventListener('click', function(){ setStep(1); });
+  $('next2').addEventListener('click', function(){ if(validateStep(2)) setStep(3); });
+
+  /* ------------------------------------------------------------------ */
+  /* 3단계 : 서류 첨부                                                   */
+  /* ------------------------------------------------------------------ */
+  function fmtSize(bytes){
+    if(!bytes && bytes !== 0) return '';
+    if(bytes < 1024) return bytes + ' B';
+    if(bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function addFile(f){
+    state.files.push(f);
+    renderFileList();
+    refreshStepper();
+  }
+
+  function removeFile(id){
+    var idx = state.files.findIndex(function(f){ return f.id === id; });
+    if(idx < 0) return;
+    var f = state.files[idx];
+    if(f.url && !f.dataUrl && String(f.url).indexOf('blob:') === 0){
+      try { URL.revokeObjectURL(f.url); } catch(err){}
+    }
+    state.files.splice(idx, 1);
+    renderFileList();
+    refreshStepper();
+    clearMsg('msg3');
+  }
+
+  function renderFileList(){
+    var ul = $('fileList');
+    ul.innerHTML = '';
+    if(state.files.length === 0){
+      ul.hidden = true;
+      $('fileEmpty').hidden = false;
+      return;
+    }
+    $('fileEmpty').hidden = true;
+    ul.hidden = false;
+    state.files.forEach(function(f){
+      var li = document.createElement('li');
+      li.className = 'file-item';
+      var thumb = f.isImage
+        ? '<img class="file-thumb" src="' + esc(f.url) + '" alt="">'
+        : '<span class="file-thumb">PDF</span>';
+      li.innerHTML = thumb +
+        '<div class="file-meta"><div class="file-name">' + esc(f.name) + '</div>' +
+        '<div class="file-sub">' + (f.isSample ? '샘플 · ' : '') + esc(fmtSize(f.size)) + '</div></div>' +
+        '<button type="button" class="file-remove" data-remove="' + esc(f.id) + '" aria-label="' + esc(f.name) + ' 빼기">빼기</button>';
+      ul.appendChild(li);
+    });
+    ul.querySelectorAll('[data-remove]').forEach(function(btn){
+      btn.addEventListener('click', function(){ removeFile(btn.dataset.remove); });
+    });
+  }
+
+  $('fileInput').addEventListener('change', function(e){
+    var picked = Array.prototype.slice.call(e.target.files || []);
+    picked.forEach(function(file){
+      var isImg = (file.type || '').indexOf('image/') === 0;
+      addFile({
+        id: 'f' + (++fileSeq),
+        name: file.name || '첨부파일',
+        size: file.size,
+        type: file.type || '',
+        isImage: isImg,
+        isSample: false,
+        url: isImg ? URL.createObjectURL(file) : null,
+        rawFile: file
+      });
+    });
+    e.target.value = '';
+    if(picked.length){ setMsg('msg3', picked.length + '건을 첨부했습니다. (이 브라우저 안에서만 미리보기로 사용됩니다)', 'ok'); }
+  });
+
+  function makeSampleReceiptDataUrl(){
+    var c = document.createElement('canvas');
+    c.width = 640; c.height = 820;
+    var g = c.getContext('2d');
+    var FONT = '"Pretendard", "Noto Sans CJK KR", "Noto Sans KR", sans-serif';
+
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 640, 820);
+    g.strokeStyle = '#94a3b8';
+    g.lineWidth = 2;
+    g.strokeRect(22, 22, 596, 776);
+    g.strokeStyle = '#cbd5e1';
+    g.lineWidth = 1;
+    g.strokeRect(30, 30, 580, 760);
+
+    g.textAlign = 'center';
+    g.fillStyle = '#14213a';
+    g.font = '800 30px ' + FONT;
+    g.fillText('진료비 계산서 · 영수증', 320, 86);
+    g.font = '700 22px ' + FONT;
+    g.fillText('다솔내과의원', 320, 128);
+    g.fillStyle = '#5b687c';
+    g.font = '500 14px ' + FONT;
+    g.fillText('경상남도 거창군 (예시) · 사업자번호 000-00-00000', 320, 152);
+
+    g.textAlign = 'left';
+    g.fillStyle = '#14213a';
+    g.font = '700 16px ' + FONT;
+    g.fillText('환자 성명', 60, 205);
+    g.fillText(state.fields.name || '홍길동', 150, 205);
+    g.textAlign = 'right';
+    g.fillText('진료일 ' + (/^\d{4}-\d{2}-\d{2}$/.test(state.fields.accidentDate || '') ? state.fields.accidentDate : isoToday()), 580, 205);
+    g.textAlign = 'left';
+    g.fillStyle = '#5b687c';
+    g.font = '500 14px ' + FONT;
+    g.fillText('영수증번호 2026-00123', 60, 230);
+
+    g.strokeStyle = '#94a3b8';
+    g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(56, 248); g.lineTo(584, 248); g.stroke();
+
+    var rows = [
+      ['진찰료', '18,000원'],
+      ['검사료', '52,000원'],
+      ['투약료', '22,000원'],
+      ['처치료', '36,000원']
+    ];
+    g.font = '600 17px ' + FONT;
+    var ry = 288;
+    rows.forEach(function(r){
+      g.fillStyle = '#334155';
+      g.textAlign = 'left';
+      g.fillText(r[0], 70, ry);
+      g.fillStyle = '#14213a';
+      g.textAlign = 'right';
+      g.fillText(r[1], 570, ry);
+      ry += 44;
+    });
+
+    g.strokeStyle = '#94a3b8';
+    g.beginPath(); g.moveTo(56, ry - 16); g.lineTo(584, ry - 16); g.stroke();
+
+    g.fillStyle = '#f1f5f9';
+    g.fillRect(46, ry + 2, 548, 96);
+    g.fillStyle = '#14213a';
+    g.font = '800 20px ' + FONT;
+    g.textAlign = 'left';
+    g.fillText('진료비 총액', 70, ry + 40);
+    g.textAlign = 'right';
+    g.fillText('128,000원', 570, ry + 40);
+    g.font = '700 18px ' + FONT;
+    g.fillStyle = '#0f5a34';
+    g.textAlign = 'left';
+    g.fillText('본인부담금 (환급 신청액)', 70, ry + 78);
+    g.textAlign = 'right';
+    g.fillText('42,000원', 570, ry + 78);
+
+    g.save();
+    g.translate(320, 610);
+    g.rotate(-0.16);
+    g.fillStyle = 'rgba(100,116,139,0.25)';
+    g.font = '800 56px ' + FONT;
+    g.textAlign = 'center';
+    g.fillText('시안용 샘플', 0, 0);
+    g.restore();
+
+    g.fillStyle = '#5b687c';
+    g.font = '600 14px ' + FONT;
+    g.textAlign = 'center';
+    g.fillText('이 영수증은 화면 체험용으로 만든 가짜 서류입니다.', 320, 742);
+    g.fillText('실제 보험금 청구에 사용할 수 없습니다.', 320, 766);
+
+    return c.toDataURL('image/png');
+  }
+
+  function addSampleReceipt(silent){
+    var dataUrl = makeSampleReceiptDataUrl();
+    state.files = state.files.filter(function(f){ return !f.isSample; });
+    var approxBytes = Math.round(dataUrl.length * 0.75);
+    addFile({
+      id: 'f' + (++fileSeq),
+      name: '샘플_진료비_영수증.png',
+      size: approxBytes,
+      type: 'image/png',
+      isImage: true,
+      isSample: true,
+      url: dataUrl,
+      dataUrl: dataUrl
+    });
+    if(!silent){
+      setMsg('msg3', '샘플 진료비 영수증을 첨부했습니다. (시안용 가짜 영수증)', 'ok');
+    }
+  }
+
+  $('btnSample').addEventListener('click', function(){ addSampleReceipt(false); });
+
+  $('prev3').addEventListener('click', function(){ setStep(2); });
+  $('next3').addEventListener('click', function(){ if(validateStep(3)) setStep(4); });
+
+  /* ------------------------------------------------------------------ */
+  /* 4단계 공통                                                          */
+  /* ------------------------------------------------------------------ */
+  function renderStep4(){
+    renderStep4A();
+    renderStep4B();
+  }
+
+  function renderStep4A(){
+    var sel = selectedInsurers();
+    var type = getClaimType();
+    $('sumLine').textContent = '보험사 ' + sel.length + '곳 · 청구서 ' + sel.length + '장 · 첨부 서류 ' + state.files.length + '건';
+
+    var sigUrl = sigCanvas.toDataURL('image/png');
+    var benSigUrl = hasBeneficiarySig() ? benSigCanvas.toDataURL('image/png') : '';
+    var docsText = state.files.length ? state.files.map(function(f){ return f.name; }).join(', ') : '없음';
+    var f = state.fields;
+    var extraRows = '';
+    if(state.minor){
+      extraRows += '<dt>법정대리인</dt><dd>' + esc(orDash(f.legalRepName)) + ' (' + esc(f.legalRelation || '부') + ')</dd>';
+    }
+    if(state.partiesDifferent){
+      extraRows += '<dt>보험계약자</dt><dd>' + esc(orDash(f.contractorName)) + '</dd>';
+      extraRows += '<dt>수익자</dt><dd>' + esc(orDash(f.beneficiaryName)) + '</dd>';
+      extraRows += '<dt>예금주</dt><dd>' + esc(holderDisplayName()) + '</dd>';
+    }
+    var sigLabelText = state.minor ? '법정대리인 자필 서명' : '자필 서명';
+    var benSigBlockHtml = hasBeneficiarySig()
+      ? '<div class="sheet-sig sheet-sig-ben"><span class="lbl">보험수익자 자필 서명</span><img src="' + benSigUrl + '" alt="보험수익자 자필 서명"></div>'
+      : '';
+    var stack = $('previewStack');
+    stack.innerHTML = '';
+    sel.forEach(function(ins, idx){
+      var art = document.createElement('article');
+      art.className = 'sheet';
+      art.innerHTML =
+        '<div class="sheet-head">' +
+          '<span class="sheet-no">' + (idx + 1) + '</span>' +
+          '<strong>' + esc(ins.name) + '</strong>' +
+          '<span class="fax-chip">' + (ins.variableFax ? '1회용 팩스 ' : '팩스 ') + esc(faxLabel(ins)) + '</span>' +
+        '</div>' +
+        '<p class="sheet-title">보험금 청구서' + (ins.id === 'samsung' ? ' · 실제 공식 PDF 양식 연동' : '') + '</p>' +
+        '<dl>' +
+          '<dt>청구 유형</dt><dd>' + esc(type.label) + ' · ' + esc(type.sub) + '</dd>' +
+          '<dt>신청인</dt><dd>' + esc(state.fields.name) + ' (' + esc(state.fields.birth) + '-*******)</dd>' +
+          extraRows +
+          '<dt>연락처</dt><dd>' + esc(state.fields.phone) + '</dd>' +
+          '<dt>환급 계좌</dt><dd>' + esc(bankAccountLine()) + '</dd>' +
+          '<dt>사고일</dt><dd>' + esc(orDash(fmtDateDot(state.fields.accidentDate))) + '</dd>' +
+          '<dt>사고장소</dt><dd>' + esc(orDash(state.fields.accidentPlace)) + '</dd>' +
+          '<dt>사고 경위</dt><dd>' + esc(orDash(state.fields.accidentDesc)) + '</dd>' +
+          '<dt>병원명</dt><dd>' + esc(orDash(state.fields.hospital)) + '</dd>' +
+          '<dt>진단명</dt><dd>' + esc(orDash(state.fields.diagnosis)) + '</dd>' +
+        '</dl>' +
+        '<div class="sheet-sig">' +
+          '<span class="lbl">' + sigLabelText + '</span>' +
+          '<img src="' + sigUrl + '" alt="자필 서명">' +
+        '</div>' +
+        benSigBlockHtml +
+        '<p class="sheet-foot">첨부: ' + esc(docsText) + ' · 작성일 ' + esc(formatDateKR()) + '</p>';
+      stack.appendChild(art);
+    });
+    syncOfficialPdfUi(sel);
+  }
+
+  function renderStep4B(){
+    var sel = selectedInsurers();
+    var n = sel.length;
+    var each = pagesPerInsurer();
+    var pages = n * each;
+    var cost = pages * COST_PER_PAGE;
+    $('costTotal').textContent = cost.toLocaleString('ko-KR') + '원';
+    $('costCalc').textContent = n > 0 ? '총 ' + pages + '장 × 50원' : '보험사 선택 필요';
+    $('costNote').textContent = n > 0
+      ? '1장당 약 50원 · 페이지 수 기준 (예: 10장 약 500원) · 보험사 ' + n + '곳 × (청구서 1장 + 첨부 ' + state.files.length + '장 = ' + each + '장) = 총 ' + pages + '장'
+      : '1장당 약 50원 · 페이지 수 기준 (예: 10장 약 500원). 보험사 1곳당 청구서 1장 + 첨부 서류 장수로 계산합니다.';
+
+    var list = $('sendList');
+    list.innerHTML = '';
+    sel.forEach(function(ins){
+      var st = sendStatus[ins.id] || { status:'idle', text:'발송 대기' };
+      var li = document.createElement('li');
+      li.className = 'send-row';
+      li.dataset.id = ins.id;
+      li.innerHTML =
+        '<div class="send-main"><strong>' + esc(ins.name) + '</strong>' +
+        '<span class="send-fax">' + (ins.variableFax ? '1회용 팩스 ' : '팩스 ') + esc(faxLabel(ins)) + ' · ' + each + '장</span></div>' +
+        '<span class="send-pill" data-status="' + esc(st.status) + '">' + esc(st.text) + '</span>';
+      list.appendChild(li);
+    });
+
+    var cb = $('consentBox');
+    cb.checked = !!state.consent;
+    cb.disabled = !!state.sending;
+    updateSendButton();
+  }
+
+  function updateSendRow(id){
+    var row = qs('.send-row[data-id="' + id + '"]');
+    if(!row) return;
+    var st = sendStatus[id] || { status:'idle', text:'발송 대기' };
+    var pill = row.querySelector('.send-pill');
+    if(pill){
+      pill.dataset.status = st.status;
+      pill.textContent = st.text;
+    }
+  }
+
+  function updateSendButton(){
+    var btn = $('btnSendFax');
+    if(state.sending){
+      btn.disabled = true;
+      btn.classList.remove('locked');
+      btn.removeAttribute('data-locked');
+      btn.textContent = '발송 중…';
+      return;
+    }
+    btn.disabled = false;
+    var sel = selectedInsurers();
+    var doneAll = sel.length > 0 && sel.every(function(i){
+      return (sendStatus[i.id] || {}).status === 'done';
+    });
+    btn.textContent = doneAll ? '발송 완료 · 다시 시연하기' : '보험사 팩스 바로 보내기';
+    if(!state.consent && !doneAll){
+      btn.classList.add('locked');
+      btn.setAttribute('data-locked', 'true');
+    } else {
+      btn.classList.remove('locked');
+      btn.removeAttribute('data-locked');
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 1안 : PNG 저장 + 전달 체험                                          */
+  /* ------------------------------------------------------------------ */
+  function loadImage(src){
+    return new Promise(function(resolve){
+      if(!src){ resolve(null); return; }
+      var im = new Image();
+      im.onload = function(){ resolve(im); };
+      im.onerror = function(){ resolve(null); };
+      im.src = src;
+    });
+  }
+
+  function roundRectPath(g, x, y, w, h, r){
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.lineTo(x + w - r, y);
+    g.quadraticCurveTo(x + w, y, x + w, y + r);
+    g.lineTo(x + w, y + h - r);
+    g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    g.lineTo(x + r, y + h);
+    g.quadraticCurveTo(x, y + h, x, y + h - r);
+    g.lineTo(x, y + r);
+    g.quadraticCurveTo(x, y, x + r, y);
+    g.closePath();
+  }
+
+  function wrapLines(g, text, x, y, maxW, lineH){
+    var words = String(text).split(' ');
+    var line = '';
+    var cy = y;
+    for(var i = 0; i < words.length; i++){
+      var test = line ? line + ' ' + words[i] : words[i];
+      if(g.measureText(test).width > maxW && line){
+        g.fillText(line, x, cy);
+        cy += lineH;
+        line = words[i];
+      } else {
+        line = test;
+      }
+    }
+    if(line){ g.fillText(line, x, cy); cy += lineH; }
+    return cy;
+  }
+
+  function truncate(s, n){
+    s = String(s || '');
+    return s.length > n ? s.slice(0, n - 1) + '…' : s;
+  }
+
+  function paintSummary(g, canvasH, sigImg, receiptImg, benSigImg){
+    var FONT = '"Pretendard", "Noto Sans CJK KR", "Noto Sans KR", sans-serif';
+    var W = 1080, PAD = 72, CW = W - 2 * PAD;
+    var sel = selectedInsurers();
+    var type = getClaimType();
+
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, W, canvasH || 3600);
+    g.fillStyle = '#1b4fd8';
+    g.fillRect(0, 0, W, 14);
+
+    g.textAlign = 'left';
+    var y = 76;
+    g.fillStyle = '#1740a8';
+    g.font = '800 22px ' + FONT;
+    g.fillText('간편 보험금 청구 · 체험용 시안', PAD, y + 20);
+    y += 40;
+    g.fillStyle = '#0f2a52';
+    g.font = '800 46px ' + FONT;
+    g.fillText('보험금 청구서 합본', PAD, y + 46);
+    y += 64;
+    g.fillStyle = '#5b687c';
+    g.font = '500 21px ' + FONT;
+    g.fillText('실제 보험사 제출용 문서가 아닌 화면 체험용 요약 이미지입니다.', PAD, y + 22);
+    y += 46;
+
+    g.strokeStyle = '#cbd5e1';
+    g.lineWidth = 2;
+    g.beginPath(); g.moveTo(PAD, y + 10); g.lineTo(PAD + CW, y + 10); g.stroke();
+    y += 38;
+
+    // 신청 정보 박스
+    var infoRows = [
+      ['청구 유형', type.label + ' (' + type.sub + ')'],
+      ['신청인', (state.fields.name || '-') + ' (' + (state.fields.birth || '-') + '-*******)'],
+      ['연락처', state.fields.phone || '-'],
+      ['환급 계좌', bankAccountLine()]
+    ];
+    if(state.minor){
+      infoRows.push(['법정대리인', orDash(state.fields.legalRepName) + ' (' + (state.fields.legalRelation || '부') + ')']);
+    }
+    if(state.partiesDifferent){
+      infoRows.push(['보험계약자', orDash(state.fields.contractorName)]);
+      infoRows.push(['수익자', orDash(state.fields.beneficiaryName)]);
+      infoRows.push(['예금주', orDash(holderDisplayName())]);
+    }
+    infoRows = infoRows.concat([
+      ['사고일', fmtDateDot(state.fields.accidentDate) || '-'],
+      ['사고장소', orDash(state.fields.accidentPlace)],
+      ['사고 경위', orDash(state.fields.accidentDesc)],
+      ['병원명', orDash(state.fields.hospital)],
+      ['진단명', orDash(state.fields.diagnosis)],
+      ['작성일', formatDateKR() + ' · 서버 저장 0%']
+    ]);
+    function fitFill(text, x, ty, maxW, base, min, weight){
+      var sz = base;
+      g.font = weight + ' ' + sz + 'px ' + FONT;
+      while(sz > min && g.measureText(text).width > maxW){ sz -= 1; g.font = weight + ' ' + sz + 'px ' + FONT; }
+      if(g.measureText(text).width > maxW){
+        var tw = g.measureText(text).width;
+        var n = Math.max(4, Math.floor(text.length * maxW / tw) - 1);
+        text = text.slice(0, n) + '…';
+      }
+      g.fillText(text, x, ty);
+    }
+    var boxH = 24 + infoRows.length * 44 + 16;
+    roundRectPath(g, PAD, y, CW, boxH, 16);
+    g.fillStyle = '#f7f9fc'; g.fill();
+    g.strokeStyle = '#dde3ec'; g.lineWidth = 2; g.stroke();
+    var iy = y + 22;
+    infoRows.forEach(function(r){
+      g.fillStyle = '#5b687c';
+      g.font = '600 22px ' + FONT;
+      g.fillText(r[0], PAD + 26, iy + 24);
+      g.fillStyle = '#14213a';
+      fitFill(r[1], PAD + 190, iy + 24, CW - 190 - 26, 23, 14, '700');
+      iy += 44;
+    });
+    y += boxH + 40;
+
+    // 보험사별 요약
+    g.fillStyle = '#0f2a52';
+    g.font = '800 28px ' + FONT;
+    g.fillText('보험사별 청구서 요약 (' + sel.length + '곳)', PAD, y + 26);
+    y += 52;
+    sel.forEach(function(ins, i){
+      var bh = 112;
+      roundRectPath(g, PAD, y, CW, bh, 14);
+      g.fillStyle = '#ffffff'; g.fill();
+      g.strokeStyle = '#cbd5e1'; g.lineWidth = 2; g.stroke();
+
+      g.fillStyle = '#14213a';
+      g.beginPath(); g.arc(PAD + 42, y + 38, 18, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#ffffff';
+      g.font = '800 20px ' + FONT;
+      g.textAlign = 'center';
+      g.fillText(String(i + 1), PAD + 42, y + 45);
+
+      g.textAlign = 'left';
+      g.fillStyle = '#0f2a52';
+      g.font = '800 28px ' + FONT;
+      g.fillText(ins.name, PAD + 76, y + 46);
+      g.fillStyle = '#5b687c';
+      g.font = '600 20px ' + FONT;
+      g.fillText('보험금 청구서 1장 · ' + type.label + (ins.variableFax ? ' · 1회용 팩스' : ''), PAD + 76, y + 82);
+
+      g.textAlign = 'right';
+      g.fillStyle = '#1740a8';
+      g.font = '800 24px ' + FONT;
+      g.fillText((ins.variableFax ? '1회용 팩스 ' : '팩스 ') + truncate(faxLabel(ins), 18), PAD + CW - 24, y + 54);
+      g.textAlign = 'left';
+
+      y += bh + 12;
+    });
+    y += 22;
+
+    // 자필 서명
+    g.fillStyle = '#0f2a52';
+    g.font = '800 27px ' + FONT;
+    g.fillText(state.minor ? '법정대리인 자필 서명' : '자필 서명', PAD, y + 22);
+    y += 38;
+    if(sigImg && sigImg.width){
+      var maxW = 520, maxH = 160;
+      var sc = Math.min(maxW / sigImg.width, maxH / sigImg.height);
+      var sw = sigImg.width * sc, sh = sigImg.height * sc;
+      g.strokeStyle = '#e3e9f1';
+      g.lineWidth = 2;
+      roundRectPath(g, PAD - 8, y - 8, sw + 16, sh + 16, 10);
+      g.stroke();
+      g.drawImage(sigImg, PAD, y, sw, sh);
+      y += Math.max(sh, 150) + 26;
+    } else {
+      y += 160;
+    }
+
+    // 보험수익자 자필 서명 (피보험자와 다른 수익자가 있을 때만 따로 표시)
+    if(benSigImg && benSigImg.width){
+      g.fillStyle = '#0f2a52';
+      g.font = '800 27px ' + FONT;
+      g.fillText('보험수익자 자필 서명', PAD, y + 22);
+      y += 38;
+      var bMaxW = 520, bMaxH = 160;
+      var bSc = Math.min(bMaxW / benSigImg.width, bMaxH / benSigImg.height);
+      var bSw = benSigImg.width * bSc, bSh = benSigImg.height * bSc;
+      g.strokeStyle = '#e3e9f1';
+      g.lineWidth = 2;
+      roundRectPath(g, PAD - 8, y - 8, bSw + 16, bSh + 16, 10);
+      g.stroke();
+      g.drawImage(benSigImg, PAD, y, bSw, bSh);
+      y += Math.max(bSh, 150) + 26;
+    }
+
+    // 첨부 서류
+    g.fillStyle = '#0f2a52';
+    g.font = '800 27px ' + FONT;
+    g.fillText('첨부 서류 (' + state.files.length + '건)', PAD, y + 22);
+    y += 46;
+    var dy = y;
+    state.files.slice(0, 6).forEach(function(f){
+      g.fillStyle = '#14213a';
+      g.font = '600 21px ' + FONT;
+      g.fillText('• ' + truncate(f.name, 32), PAD, dy + 20);
+      dy += 34;
+    });
+    if(state.files.length > 6){
+      g.fillStyle = '#5b687c';
+      g.font = '600 21px ' + FONT;
+      g.fillText('외 ' + (state.files.length - 6) + '건', PAD, dy + 20);
+      dy += 34;
+    }
+    var rightEdge = y;
+    if(receiptImg && receiptImg.width){
+      var rw = 200;
+      var rh = Math.min(256, rw * receiptImg.height / receiptImg.width);
+      g.drawImage(receiptImg, PAD + CW - rw, y - 6, rw, rh);
+      g.strokeStyle = '#cbd5e1';
+      g.lineWidth = 2;
+      g.strokeRect(PAD + CW - rw, y - 6, rw, rh);
+      rightEdge = y - 6 + rh;
+    }
+    y = Math.max(dy, rightEdge) + 30;
+
+    // 안내 문구
+    g.strokeStyle = '#cbd5e1';
+    g.lineWidth = 2;
+    g.beginPath(); g.moveTo(PAD, y); g.lineTo(PAD + CW, y); g.stroke();
+    y += 34;
+    g.fillStyle = '#5b687c';
+    g.font = '600 19px ' + FONT;
+    g.textAlign = 'left';
+    y = wrapLines(g, '※ 본 문서는 간편 보험금 청구 체험용 시안으로 실제 보험금 청구 효력이 없습니다. 표시된 보험사 팩스번호는 2026년 12월 공개 안내 기준이며, 실제 발송 전 각 보험사 고객센터에서 최신 번호와 접수 금액 한도를 확인하세요.', PAD, y + 6, CW, 30);
+    y += 36;
+
+    if(canvasH && canvasH > 0){
+      g.strokeStyle = '#d5dbe5';
+      g.lineWidth = 2;
+      g.strokeRect(26, 26, W - 52, canvasH - 52);
+    }
+    return y;
+  }
+
+  function buildSummaryCanvas(sigImg, receiptImg, benSigImg){
+    var scratch = document.createElement('canvas');
+    scratch.width = 1080; scratch.height = 3600;
+    var needH = paintSummary(scratch.getContext('2d'), 0, sigImg, receiptImg, benSigImg);
+
+    var out = document.createElement('canvas');
+    out.width = 1080;
+    out.height = Math.ceil(needH + 60);
+    paintSummary(out.getContext('2d'), out.height, sigImg, receiptImg, benSigImg);
+    return out;
+  }
+
+  async function buildSummaryBlob(){
+    var sigImg = await loadImage(sigCanvas.toDataURL('image/png'));
+    var benSigImg = hasBeneficiarySig() ? await loadImage(benSigCanvas.toDataURL('image/png')) : null;
+    var receiptImg = null;
+    var imgFile = state.files.find(function(f){ return f.isImage && f.url; });
+    if(imgFile){ receiptImg = await loadImage(imgFile.url); }
+    var c = buildSummaryCanvas(sigImg, receiptImg, benSigImg);
+    return await new Promise(function(resolve, reject){
+      c.toBlob(function(blob){
+        if(blob) resolve(blob);
+        else reject(new Error('이미지 생성 실패'));
+      }, 'image/png');
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 삼성화재 공식 청구서 PDF (공식 양식 + 자필 서명 + 첨부 합본)        */
+  /* ------------------------------------------------------------------ */
+  var pdfGen = 0;
+  var pdfCacheState = { sig: '', built: null, blob: null, url: '' };
+
+  function isoToday(){
+    var d = new Date();
+    function p(n){ return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+  function hashStr(s){
+    s = String(s || '');
+    var h = 5381;
+    for(var i = 0; i < s.length; i += 5){ h = ((h << 5) + h) ^ s.charCodeAt(i); }
+    return (h >>> 0).toString(36) + ':' + s.length;
+  }
+  function pdfStateSignature(){
+    var f = state.fields;
+    var sig = '', benSig = '';
+    try { sig = sigCanvas.toDataURL('image/png'); } catch(e) { sig = ''; }
+    try { benSig = hasBeneficiarySig() ? benSigCanvas.toDataURL('image/png') : ''; } catch(e) { benSig = ''; }
+    return hashStr(JSON.stringify([
+      state.claimType, f.name, f.birth, f.rrnBack, f.phone, f.bank, f.account,
+      f.accidentDate, f.accidentPlace, f.accidentDesc, f.hospital, f.diagnosis,
+      state.minor, f.legalRepName, f.legalRelation,
+      state.partiesDifferent, f.contractorName, f.contractorBirth, f.contractorRrnBack, f.beneficiaryName, f.holderName,
+      state.files.map(function(x){ return [x.id, x.name, x.size]; }),
+      isoToday(), hashStr(sig), state.beneficiarySignature, hashStr(benSig)
+    ]));
+  }
+
+  function bytesToDataUrl(bytes){
+    var bin = '';
+    for(var i = 0; i < bytes.length; i += 0x8000){
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return 'data:image/png;base64,' + btoa(bin);
+  }
+
+  function renderOfficialPdfPreview(bytes){
+    var wrap = $('pdfPreview');
+    wrap.hidden = false;
+    try {
+      if(!window.pdfjsLib) return;
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+      var task = window.pdfjsLib.getDocument({ data: bytes.slice(0), cMapUrl: 'vendor/cmaps/', cMapPacked: true });
+      task.promise.then(function(doc){
+        return doc.getPage(1).then(function(page){
+          var base = page.getViewport({ scale: 1 });
+          var parent = $('pdfPreviewCanvas').parentElement;
+          var cssW = Math.max(220, Math.min(360, (parent && parent.clientWidth ? parent.clientWidth - 22 : 320)));
+          var dpr = Math.max(1, Math.min(2, window.devicePixelRatio || 1));
+          var vp = page.getViewport({ scale: (cssW * dpr) / base.width });
+          var c = $('pdfPreviewCanvas');
+          c.width = Math.round(vp.width);
+          c.height = Math.round(vp.height);
+          return page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise.then(function(){
+            try { doc.destroy(); } catch(e) {}
+          });
+        });
+      }).catch(function(){
+        /* 미리보기 렌더가 안 되면 요약 문구만 남깁니다 */
+      });
+    } catch(e) {}
+  }
+
+  async function prepareOfficialPdf(force){
+    if(!state.insurers.has('samsung')) return null;
+    if(!window.SamsungClaimPDF) return null;
+    var sigKey = pdfStateSignature();
+    if(!force && pdfCacheState.built && pdfCacheState.sig === sigKey) return pdfCacheState.built;
+    var myGen = ++pdfGen;
+    var btn = $('btnSavePdf');
+    btn.disabled = true;
+    btn.textContent = 'PDF 만드는 중…';
+    setMsg('msgPdf', '삼성화재 공식 청구서 PDF를 만드는 중…', 'info');
+    try {
+      var sigBytes = await window.SamsungClaimPDF.trimmedSignaturePng(sigCanvas);
+      if(!sigBytes) throw new Error('자필 서명을 읽지 못했습니다. 2단계에서 다시 서명해 주세요.');
+      var benSigDataUrl = '';
+      if(hasBeneficiarySig()){
+        var benBytes = await window.SamsungClaimPDF.trimmedSignaturePng(benSigCanvas);
+        if(!benBytes) throw new Error('보험수익자 서명을 읽지 못했습니다. 2단계에서 보험수익자 서명을 다시 해 주세요.');
+        benSigDataUrl = bytesToDataUrl(benBytes);
+      }
+      var res = await window.SamsungClaimPDF.build({
+        name: state.fields.name,
+        birth: state.fields.birth,
+        rrnBack: state.fields.rrnBack,
+        phone: state.fields.phone,
+        bank: state.fields.bank,
+        account: state.fields.account,
+        accidentDate: state.fields.accidentDate,
+        accidentPlace: state.fields.accidentPlace,
+        accidentDesc: state.fields.accidentDesc,
+        hospital: state.fields.hospital,
+        diagnosis: state.fields.diagnosis,
+        claimType: state.claimType,
+        minor: state.minor,
+        legalRepName: state.fields.legalRepName,
+        legalRelation: state.fields.legalRelation,
+        partiesDifferent: state.partiesDifferent,
+        contractorName: state.fields.contractorName,
+        contractorBirth: state.fields.contractorBirth,
+        contractorRrnBack: state.fields.contractorRrnBack,
+        beneficiaryName: state.fields.beneficiaryName,
+        holderName: state.fields.holderName,
+        signPngBytes: sigBytes,
+        signatureDataUrl: bytesToDataUrl(sigBytes),
+        beneficiarySignatureDataUrl: benSigDataUrl,
+        signDate: isoToday(),
+        attachments: state.files.map(function(f){
+          return { name: f.name, type: f.type, rawFile: f.rawFile, url: f.url, dataUrl: f.dataUrl };
+        })
+      });
+      if(myGen !== pdfGen) return null;
+      var blob = new Blob([res.bytes], { type: 'application/pdf' });
+      if(pdfCacheState.url){ try { URL.revokeObjectURL(pdfCacheState.url); } catch(e) {} }
+      var url = URL.createObjectURL(blob);
+      pdfCacheState = { sig: sigKey, built: res, blob: blob, url: url };
+
+      var attachPart = res.attachPages > 0 ? ' + 첨부 서류 ' + res.attachPages + '페이지' : ' · 첨부 서류 없음';
+      $('officialPdfDesc').textContent = '총 ' + res.pageCount + '페이지로 저장됩니다 (삼성화재 공식 청구서·동의서 ' + res.formPages + '페이지' + attachPart + ', 지급절차 안내문 제외). 입력한 인적사항·주민등록번호·은행·계좌·사고일·사고장소·사고 경위·병원명·진단명·청구유형·체크 항목과 자필 서명이 공식 양식의 해당 칸에 찍히고, 첨부 서류는 뒤 페이지로 합쳐집니다. 미성년자(법정대리인)·계약자·수익자를 입력하면 법정대리인·보험계약자·보험금 수령인·예금주·보험수익자 칸(1·5·6쪽)에 해당 성명을 찍고, 보험수익자(서명) 칸에는 보험수익자 자필 서명 패드에 받은 서명을 피보험자 서명과 따로 찍습니다.';
+      $('pdfPreviewCap').textContent = '생성된 PDF: 총 ' + res.pageCount + '페이지 · ' + res.fileName;
+      var note = '첫 페이지(삼성화재 공식 보험금 청구서) 미리보기입니다.';
+      if(res.attached && res.attached.length) note += ' 합쳐진 첨부: ' + res.attached.join(', ') + '.';
+      if(res.skipped && res.skipped.length) note += ' 합치지 못한 파일: ' + res.skipped.join(', ') + '.';
+      if(res.notes && res.notes.length) note += ' ' + res.notes.join(' ');
+      $('pdfPreviewNote').textContent = note;
+      setMsg('msgPdf', 'PDF 준비 완료 · 총 ' + res.pageCount + '페이지 (' + res.fileName + '). [실제 삼성화재 청구서 PDF 저장하기]를 누르면 내 폰에 내려받습니다.', 'info');
+      renderOfficialPdfPreview(res.bytes);
+      btn.disabled = false;
+      btn.textContent = '실제 삼성화재 청구서 PDF 저장하기';
+      return res;
+    } catch(err){
+      if(myGen !== pdfGen) return null;
+      $('officialPdfDesc').textContent = '삼성화재 공식 청구서·동의서 6쪽에 입력한 인적사항·주민등록번호·은행·계좌·사고일·사고장소·사고 경위·병원명·진단명·청구유형·체크 항목과 자필 서명을 찍고, 3단계에서 첨부한 서류만 뒷 페이지로 합쳐 PDF로 저장합니다. 미성년자(법정대리인)·계약자·수익자를 입력하면 법정대리인·보험계약자·보험금 수령인·예금주·보험수익자 칸(1·5·6쪽)에 해당 성명을 찍고, 보험수익자(서명) 칸에는 보험수익자 자필 서명 패드에 받은 서명을 피보험자 서명과 따로 찍습니다. 지급절차 안내문 3쪽은 넣지 않습니다.';
+      setMsg('msgPdf', '공식 청구서 PDF를 만들지 못했습니다. ' + (err && err.message ? err.message : '다시 시도해 주세요.'), 'err');
+      btn.disabled = false;
+      btn.textContent = '실제 삼성화재 청구서 PDF 저장하기';
+      return null;
+    }
+  }
+
+  function syncOfficialPdfUi(sel){
+    var hasSam = state.insurers.has('samsung');
+    var hasOther = sel.some(function(i){ return i.id !== 'samsung'; });
+    if(!shareBusy){
+      $('btnDeliver').textContent = hasSam ? '카톡·공유로 PDF 보내기' : '카톡·공유로 요약 이미지 보내기';
+      clearMsg('deliverStatus');
+    }
+    $('officialPdfBox').hidden = !hasSam;
+    $('mixPdfNote').hidden = !hasOther;
+    if(!hasSam){
+      pdfGen++;
+      if(pdfCacheState.url){ try { URL.revokeObjectURL(pdfCacheState.url); } catch(e) {} }
+      pdfCacheState = { sig: '', built: null, blob: null, url: '' };
+      $('pdfPreview').hidden = true;
+      $('btnSavePdf').disabled = false;
+      $('btnSavePdf').textContent = '실제 삼성화재 청구서 PDF 저장하기';
+      clearMsg('msgPdf');
+      return;
+    }
+    prepareOfficialPdf(false);
+  }
+
+  $('btnSavePdf').addEventListener('click', async function(){
+    if(!state.insurers.has('samsung')) return;
+    var sigKey = pdfStateSignature();
+    var res = (pdfCacheState.built && pdfCacheState.sig === sigKey) ? pdfCacheState.built : await prepareOfficialPdf(true);
+    if(!res || !pdfCacheState.url) return;
+    var a = document.createElement('a');
+    a.href = pdfCacheState.url;
+    a.download = res.fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setMsg('msgPdf', '삼성화재 공식 청구서 PDF를 저장했습니다. 파일명: ' + res.fileName + ' (총 ' + res.pageCount + '페이지 · ' + fmtSize(res.bytes.length) + ')', 'ok');
+    toast('삼성화재 공식 청구서 PDF를 저장했습니다');
+  });
+
+  $('btnSavePng').addEventListener('click', async function(){
+    var btn = $('btnSavePng');
+    if(btn.disabled) return;
+    var oldText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '이미지 만드는 중…';
+    try {
+      var blob = await buildSummaryBlob();
+      var safeName = (state.fields.name || '고객').replace(/\s+/g, '');
+      var fname = '보험금_청구서_합본_' + safeName + '_' + dateStamp() + '.png';
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = fname;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(err){} }, 5000);
+      setMsg('msgA', '청구서 이미지(PNG)를 저장했습니다. 파일명: ' + fname + ' (' + Math.round(blob.size / 1024) + ' KB)', 'ok');
+    } catch(err){
+      setMsg('msgA', '이미지를 만들지 못했습니다. 다시 시도해 주세요.', 'err');
+    }
+    btn.disabled = false;
+    btn.textContent = oldText;
+  });
+
+  function downloadBlob(blob, fileName){
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){ try { URL.revokeObjectURL(url); } catch(e){} }, 5000);
+  }
+
+  function canShareFile(file){
+    try {
+      return typeof navigator.share === 'function' &&
+             typeof navigator.canShare === 'function' &&
+             navigator.canShare({ files: [file] });
+    } catch(e){
+      return false;
+    }
+  }
+
+  function isShareAbort(err){
+    return !!err && (err.name === 'AbortError' || /cancel/i.test(String(err.message || '')));
+  }
+
+  async function buildSharePayload(){
+    if(state.insurers.has('samsung')){
+      var sigKey = pdfStateSignature();
+      var res = (pdfCacheState.built && pdfCacheState.sig === sigKey)
+        ? pdfCacheState.built
+        : await prepareOfficialPdf(true);
+      if(!res || !pdfCacheState.blob || pdfCacheState.sig !== sigKey){
+        throw new Error('삼성화재 공식 청구서 PDF를 만들지 못했습니다.');
+      }
+      return {
+        file: new File([pdfCacheState.blob], res.fileName, { type: 'application/pdf' }),
+        typeName: 'PDF',
+        title: '보험금 청구서',
+        text: '삼성화재 보험금 청구서 PDF 파일입니다.'
+      };
+    }
+
+    var blob = await buildSummaryBlob();
+    var safeName = (state.fields.name || '고객').replace(/\s+/g, '');
+    var fname = '보험금_청구서_합본_' + safeName + '_' + dateStamp() + '.png';
+    return {
+      file: new File([blob], fname, { type: 'image/png' }),
+      typeName: '요약 이미지',
+      title: '보험금 청구서 요약',
+      text: '보험금 청구서 요약 이미지입니다.'
+    };
+  }
+
+  $('btnDeliver').addEventListener('click', async function(){
+    if(shareBusy) return;
+    shareBusy = true;
+    var btn = $('btnDeliver');
+    var isPdf = state.insurers.has('samsung');
+    btn.disabled = true;
+    btn.textContent = isPdf ? '공유할 PDF 준비 중…' : '공유할 이미지 준비 중…';
+    clearMsg('deliverStatus');
+
+    try {
+      var payload = await buildSharePayload();
+      btn.textContent = isPdf ? '카톡·공유로 PDF 보내기' : '카톡·공유로 요약 이미지 보내기';
+
+      if(canShareFile(payload.file)){
+        try {
+          await navigator.share({ title: payload.title, text: payload.text, files: [payload.file] });
+          setMsg('deliverStatus', '공유 시트에서 ' + payload.typeName + ' 전달을 마쳤습니다. 파일명: ' + payload.file.name, 'ok');
+          toast(payload.typeName + ' 공유를 마쳤습니다');
+        } catch(err){
+          if(isShareAbort(err)){
+            setMsg('deliverStatus', '공유를 취소했습니다.', 'info');
+          } else if(err && err.name === 'NotAllowedError'){
+            downloadBlob(payload.file, payload.file.name);
+            setMsg('deliverStatus', '공유 시트를 바로 열지 못해 ' + payload.typeName + ' 파일을 내려받았습니다. [카톡·공유로 ' + (isPdf ? 'PDF' : '요약 이미지') + ' 보내기]를 한 번 더 누르면 공유 시트가 열립니다.', 'info');
+          } else {
+            setMsg('deliverStatus', '공유를 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.', 'err');
+          }
+        }
+      } else {
+        downloadBlob(payload.file, payload.file.name);
+        var guide = isPdf
+          ? '이 브라우저에서는 바로 공유가 지원되지 않아 PDF 파일을 먼저 내려받았습니다. 카카오톡 대화방에 내려받은 파일을 올려 보내주세요.'
+          : '이 브라우저에서는 바로 공유가 지원되지 않아 요약 이미지 파일을 먼저 내려받았습니다. 카카오톡 대화방에 내려받은 파일을 올려 보내주세요.';
+        setMsg('deliverStatus', guide, 'info');
+        toast((isPdf ? 'PDF' : '요약 이미지') + ' 파일을 내려받았습니다');
+      }
+    } catch(err){
+      setMsg('deliverStatus', '공유할 ' + (isPdf ? 'PDF' : '요약 이미지') + '를 준비하지 못했습니다. ' + (err && err.message ? err.message : '다시 시도해 주세요.'), 'err');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = state.insurers.has('samsung') ? '카톡·공유로 PDF 보내기' : '카톡·공유로 요약 이미지 보내기';
+      shareBusy = false;
+    }
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* 2안 : 순차 팩스 발송 시뮬레이션                                     */
+  /* ------------------------------------------------------------------ */
+  $('consentBox').addEventListener('change', function(){
+    state.consent = $('consentBox').checked;
+    clearMsg('msgB');
+    updateSendButton();
+  });
+
+  async function startSend(){
+    if(state.sending) return;
+    var sel = selectedInsurers();
+    if(sel.length === 0){
+      setMsg('msgB', '보험사를 먼저 선택해 주세요.', 'err');
+      return;
+    }
+    if(!state.consent){
+      setMsg('msgB', '발송하려면 아래 [필수] 개인정보·민감정보 제3자(팩스사) 전송 동의에 체크해 주세요.', 'err');
+      $('consentBox').focus();
+      return;
+    }
+
+    var sendEach = pagesPerInsurer();
+    var sendPages = sel.length * sendEach;
+    var sendCost = sendPages * COST_PER_PAGE;
+    state.sending = true;
+    var gen = ++sendGen;
+    sel.forEach(function(i){ sendStatus[i.id] = { status:'idle', text:'발송 대기' }; });
+    renderStep4B();
+    updateSendButton();
+    setMsg('msgB', '보험사 ' + sel.length + '곳에 순서대로 전송을 시작합니다…', 'info');
+
+    var seq = 0;
+    for(var k = 0; k < sel.length; k++){
+      var ins = sel[k];
+      if(gen !== sendGen) return;
+      sendStatus[ins.id] = { status:'sending', text:'전송 중…' };
+      updateSendRow(ins.id);
+      await wait(900);
+      if(gen !== sendGen) return;
+      seq += 1;
+      sendStatus[ins.id] = { status:'done', text:'접수완료 #261228-' + ('00' + seq).slice(-3) };
+      updateSendRow(ins.id);
+      await wait(350);
+    }
+    if(gen !== sendGen) return;
+
+    state.sending = false;
+    var cb = $('consentBox');
+    if(cb) cb.disabled = false;
+    updateSendButton();
+    setMsg('msgB', '총 ' + sel.length + '건 접수완료 · 총 ' + sendPages + '장 · 예상 발송비 ' + sendCost.toLocaleString('ko-KR') + '원 (1장당 약 50원). 회신·보완 팩스는 사무실 복합기(055-XXX-XXXX)로 수신됩니다.', 'ok');
+  }
+
+  $('btnSendFax').addEventListener('click', function(){ startSend(); });
+
+  $('prev4').addEventListener('click', function(){ setStep(3); });
+
+  /* ------------------------------------------------------------------ */
+  /* 1안 / 2안 탭                                                        */
+  /* ------------------------------------------------------------------ */
+  function setMode(m){
+    if(m === '2' && !state.staff) m = '1';
+    state.mode = m;
+    qsa('.tab').forEach(function(t){
+      t.setAttribute('aria-selected', t.dataset.mode === m ? 'true' : 'false');
+    });
+    $('modeNote').textContent = m === '1'
+      ? '1안은 고객 폰 안에서만 청구서를 조립해 PDF·이미지로 저장하거나 카카오톡·공유 시트로 설계사에게 바로 전달한 뒤 PC팩스로 0원 발송하는 방식입니다.'
+      : '2안은 직원 전용 · 팩스 API 연동 전 시연 모드입니다. 실제 유료 팩스 API를 연결하기 전까지는 버튼을 눌러도 실제 팩스가 전송되지 않으며, 페이지 수 기준 1장당 약 50원(예: 10장 약 500원)의 비용 구조를 미리 체험하는 화면입니다.';
+    $('finalA').hidden = (m !== '1');
+    $('finalB').hidden = (m !== '2');
+    if(state.step === 4){ renderStep4(); }
+  }
+  qsa('.tab').forEach(function(t){
+    t.addEventListener('click', function(){ setMode(t.dataset.mode); });
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* 예시 데이터 채우기                                                  */
+  /* ------------------------------------------------------------------ */
+  function fillExample(){
+    state.claimType = 'disease';
+    qsa('.type-btn').forEach(function(b){
+      b.setAttribute('aria-pressed', b.dataset.type === 'disease' ? 'true' : 'false');
+    });
+
+    state.insurers = new Set(['samsung','hyundai','db']);
+    $('insSearch').value = '';
+    renderInsurers();
+
+    state.minor = false;
+    state.partiesDifferent = false;
+    $('chkMinor').checked = false;
+    $('chkParties').checked = false;
+    state.fields = { name:'홍길동', birth:'870323', rrnBack:'1234567', phone:'010-1234-5678', bank:'신한은행', account:'110-123-456789',
+                     accidentDate:'2026-12-26', accidentPlace:'자택', accidentDesc:'급성 인후염 통원 치료', hospital:'거창사랑병원', diagnosis:'급성 인후염',
+                     legalRepName:'', legalRelation:'부', contractorName:'', contractorBirth:'', contractorRrnBack:'', beneficiaryName:'', holderName:'' };
+    $('fName').value = '홍길동';
+    $('fBirth').value = '870323';
+    $('fBirthBack').value = '1234567';
+    $('fPhone').value = '010-1234-5678';
+    $('fBank').value = '신한은행';
+    $('fBankCustom').value = '';
+    $('fBankCustom').hidden = true;
+    $('fAccount').value = '110-123-456789';
+    $('fAccDate').value = '2026-12-26';
+    $('fAccPlace').value = '자택';
+    $('fAccDesc').value = '급성 인후염 통원 치료';
+    $('fHospital').value = '거창사랑병원';
+    $('fDiagnosis').value = '급성 인후염';
+    $('fLegalName').value = '';
+    $('fLegalRel').value = '부';
+    $('fContractorName').value = '';
+    $('fContractorBirth').value = '';
+    $('fContractorRrnBack').value = '';
+    $('fBenefName').value = '';
+    $('fHolderName').value = '';
+    syncSpecialUi();
+
+    drawDemoSignature();
+    resetBenSigCanvas();
+    addSampleReceipt(true);
+
+    clearMsg('msg1'); clearMsg('msg2'); clearMsg('msg3');
+    setStep(4);
+    toast('예시 데이터를 채웠습니다. 4단계에서 바로 체험해 보세요.');
+  }
+  $('btnFill').addEventListener('click', fillExample);
+
+  /* ------------------------------------------------------------------ */
+  /* 로그인 분기 — 고객(비로그인)은 1안만 / 직원은 1안·2안 탭 모두       */
+  /* ------------------------------------------------------------------ */
+  function setStaff(on){
+    state.staff = !!on;
+    if(ROOT) ROOT.setAttribute('data-staff', state.staff ? '1' : '0');
+    qsa('.claim-staff-only').forEach(function(el){ el.hidden = !state.staff; });
+    if(!state.staff){ setMode('1'); }
+    else if(state.step === 4){ renderStep4(); }
+  }
+  window.PRIME_CLAIM = { setStaff: setStaff, setMode: setMode, getState: function(){ return state; } };
+
+  /* ------------------------------------------------------------------ */
+  /* 초기화                                                              */
+  /* ------------------------------------------------------------------ */
+  setStaff(false);
+  paintSigBlank();
+  paintBenSigBlank();
+  renderInsurers();
+  renderFileList();
+  syncSpecialUi();
+  setMode('1');
+  refreshStepper();
+
+})();
