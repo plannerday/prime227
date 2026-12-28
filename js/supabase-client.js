@@ -21,10 +21,87 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
     staff: 'p227.staff',
     posts: 'p227.posts',
     inquiries: 'p227.inquiries',
+    claims: 'p227.claimSubmissions',
     session: 'p227.session',
     seeded: 'p227.seeded.v1'
   };
   const clone = (v) => JSON.parse(JSON.stringify(v));
+
+  /* ================================================================
+     데모 접수함 PDF 저장소 (IndexedDB) — localStorage 5MB 제한을 피하려고
+     PDF·이미지 Blob 을 IndexedDB에 보관합니다. (실제 Supabase 모드에서는 사용 안 함)
+     ================================================================ */
+  const idbPdfs = {
+    _p: null,
+    open() {
+      if (this._p) return this._p;
+      this._p = new Promise((resolve, reject) => {
+        try {
+          if (!window.indexedDB) { reject(new Error('IndexedDB not supported')); return; }
+          const req = indexedDB.open('p227-claim-demo', 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('pdfs')) db.createObjectStore('pdfs');
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error || new Error('IndexedDB open failed'));
+        } catch (e) { reject(e); }
+      });
+      return this._p;
+    },
+    async put(key, blob) {
+      const db = await this.open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('pdfs', 'readwrite');
+        tx.objectStore('pdfs').put(blob, key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error || new Error('IndexedDB put failed'));
+      });
+    },
+    async get(key) {
+      const db = await this.open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('pdfs', 'readonly');
+        const r = tx.objectStore('pdfs').get(key);
+        r.onsuccess = () => resolve(r.result || null);
+        r.onerror = () => reject(r.error || new Error('IndexedDB get failed'));
+      });
+    },
+    async del(key) {
+      const db = await this.open();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction('pdfs', 'readwrite');
+        tx.objectStore('pdfs').delete(key);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => reject(tx.error || new Error('IndexedDB delete failed'));
+      });
+    },
+    async clear() {
+      try {
+        const db = await this.open();
+        await new Promise((resolve) => {
+          const tx = db.transaction('pdfs', 'readwrite');
+          tx.objectStore('pdfs').clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      } catch (e) { /* ignore */ }
+    }
+  };
+
+  /* 접수함 오류가 '아직 Supabase SQL을 실행하지 않은 상태'인지 구분 */
+  function claimErrorKind(err) {
+    if (!err) return '';
+    if (err.claimKind) return err.claimKind;
+    const code = String(err.code || err.statusCode || err.status || '');
+    const msg = String((err.message || '') + ' ' + (err.error_description || '') + ' ' + (err.error || '')).toLowerCase();
+    if (['PGRST205', 'PGRST202', '42P01', '42501', '404', '401', '403'].indexOf(code) >= 0) return 'not_configured';
+    if (msg.indexOf('bucket not found') >= 0 || msg.indexOf('schema cache') >= 0 ||
+        msg.indexOf('does not exist') >= 0 || msg.indexOf('permission denied') >= 0 ||
+        msg.indexOf('row-level security') >= 0 || msg.indexOf('not found') >= 0 ||
+        msg.indexOf('forbidden') >= 0 || msg.indexOf('unauthorized') >= 0) return 'not_configured';
+    return 'error';
+  }
 
   /* 조회 비밀번호(4자리) → SHA-256 hex.
      · 실제 Supabase 모드: DB의 create_public_inquiry / unlock_inquiry 함수가 서버에서 해시·비교
@@ -60,6 +137,17 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
   const hasCreds = () =>
     !!(String(window.SUPABASE_URL).trim() && String(window.SUPABASE_ANON_KEY).trim());
 
+  /* 2026-12-29: 상담·간편청구 담당에서 제외하는 계정 — 박OO(박라영) 팀장.
+     live DB의 profiles 행이 아직 남아 있어도 고객 화면·설정 목록에 나오지 않게 합니다. */
+  function isExcludedStaff(s) {
+    if (!s) return true;
+    const name = String(s.name || '').replace(/\s/g, '');
+    const email = String(s.email || '').toLowerCase();
+    const id = String(s.id || '');
+    return name === '박OO' || name === '박ㅇㅇ' || name === '박라영' ||
+      email.indexOf('park@prime227.local') === 0 || id === 'staff-park';
+  }
+
   /* ================================================================
      데모 저장소 (localStorage)
      ================================================================ */
@@ -90,7 +178,8 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       localStorage.setItem(K.seeded, 'yes');
     },
     reset() {
-      [K.settings, K.staff, K.posts, K.inquiries, K.session, K.seeded].forEach((k) => localStorage.removeItem(k));
+      [K.settings, K.staff, K.posts, K.inquiries, K.claims, K.session, K.seeded].forEach((k) => localStorage.removeItem(k));
+      try { idbPdfs.clear(); } catch (e) { /* ignore */ }
     }
   };
 
@@ -325,29 +414,29 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
 
     async getStaff() {
       if (this.mode === 'demo') {
-        return this.getStaffSync().filter((s) => s.show_in_banner !== false);
+        return this.getStaffSync().filter((s) => s.show_in_banner !== false && !isExcludedStaff(s));
       }
       const { data, error } = await this.client.from('public_staff_profiles').select('*').order('sort_order', { ascending: true });
       if (error) { console.warn('[supabase] 직원 목록 조회 실패', error); return []; }
-      return data || [];
+      return (data || []).filter((s) => !isExcludedStaff(s));
     },
 
     async getAuthors() {
       if (this.mode === 'demo') {
-        return this.getStaffSync().map((s) => ({ id: s.id, name: s.name, role: s.role, title: s.title, specialty: s.specialty }));
+        return this.getStaffSync().filter((s) => !isExcludedStaff(s)).map((s) => ({ id: s.id, name: s.name, role: s.role, title: s.title, specialty: s.specialty }));
       }
       const { data, error } = await this.client.from('public_author_names').select('*');
       if (error) { console.warn('[supabase] 작성자 목록 조회 실패', error); return []; }
-      return data || [];
+      return (data || []).filter((s) => !isExcludedStaff(s));
     },
 
     async getStaffAdmin() {
-      if (this.mode === 'demo') return this.getStaffSync();
+      if (this.mode === 'demo') return this.getStaffSync().filter((s) => !isExcludedStaff(s));
       const { data, error } = await this.client.from('profiles')
         .select('id,name,role,title,specialty,phone,open_chat_url,show_in_banner,sort_order')
         .order('sort_order', { ascending: true });
       if (error) { console.warn('[supabase] 계정 목록 조회 실패', error); return []; }
-      return data || [];
+      return (data || []).filter((s) => !isExcludedStaff(s));
     },
 
     async saveStaff(list) {
@@ -687,6 +776,157 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       if (error) throw error;
       return true;
     },
+
+    /* ---------------- 간편청구 접수함 (claim_submissions + claim-pdfs) ----------------
+       · 고객(비로그인 포함) : PDF/요약 이미지를 비공개 버킷 claim-pdfs에 업로드 +
+                               claim_submissions에 상태 '대기'로 INSERT만 (조회·수정·삭제 불가)
+       · 직원(로그인)        : 목록 조회 · 상태 변경(대기 ↔ 완료) · signed URL 다운로드 · PDF+행 삭제
+       · SQL 미적용(404/401 등) 이면 claimErrorKind(err) === 'not_configured' */
+    async createClaimSubmission(input) {
+      const inb = input || {};
+      const blob = inb.blob;
+      if (!blob) throw new Error('접수할 청구서 파일이 없습니다.');
+      const now = new Date().toISOString();
+      const agentKey = String(inb.agent_key || '').trim().slice(0, 20);
+      const agentName = String(inb.agent_name || '').trim().slice(0, 40);
+      const applicantName = String(inb.applicant_name || '').trim().slice(0, 40);
+      const insurerNames = String(inb.insurer_names || '').trim().slice(0, 200);
+      const claimType = String(inb.claim_type || '').trim().slice(0, 60);
+      const pdfName = String(inb.pdf_name || 'claim.pdf').trim().slice(0, 160);
+      const isPdf = (blob.type || '').indexOf('pdf') >= 0;
+      const ext = isPdf ? 'pdf' : 'png';
+      const mime = blob.type || (isPdf ? 'application/pdf' : 'image/png');
+
+      if (this.mode === 'demo') {
+        const id = 'clm-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+        const path = 'demo/' + id + '.' + ext;
+        try {
+          await idbPdfs.put(path, blob);
+        } catch (e) {
+          const err = new Error('브라우저 저장 공간에 파일을 저장하지 못했습니다.');
+          err.claimKind = 'demo_storage';
+          throw err;
+        }
+        const item = {
+          id, created_at: now, updated_at: now,
+          agent_key: agentKey, agent_name: agentName,
+          applicant_name: applicantName, insurer_names: insurerNames, claim_type: claimType,
+          status: '대기', pdf_path: path, pdf_name: pdfName, pdf_size: blob.size || 0,
+          agreed_at: now, handled_at: null, handled_by: null
+        };
+        const list = store.read(K.claims, []);
+        list.unshift(item);
+        if (!store.write(K.claims, list)) {
+          try { await idbPdfs.del(path); } catch (e) { /* ignore */ }
+          throw new Error('브라우저 저장 공간이 부족해 접수 기록을 저장하지 못했습니다.');
+        }
+        return item;
+      }
+
+      if (!this.client) throw new Error('서버 연결이 없습니다.');
+      const d = new Date();
+      const p2 = (n) => (n < 10 ? '0' + n : '' + n);
+      const stamp = '' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate()) + '-' + p2(d.getHours()) + p2(d.getMinutes()) + p2(d.getSeconds());
+      const rand = Math.random().toString(36).slice(2, 8);
+      const path = 'submissions/' + (agentKey || 'none') + '/' + stamp + '-' + rand + '.' + ext;
+      const up = await this.client.storage.from('claim-pdfs').upload(path, blob, { contentType: mime, upsert: false });
+      if (up.error) {
+        up.error.claimStage = 'upload';
+        if (claimErrorKind(up.error) === 'error') up.error.claimKind = 'error';
+        throw up.error;
+      }
+      const row = {
+        agent_key: agentKey, agent_name: agentName,
+        applicant_name: applicantName, insurer_names: insurerNames, claim_type: claimType,
+        status: '대기', pdf_path: path, pdf_name: pdfName, pdf_size: blob.size || 0,
+        agreed_at: now
+      };
+      /* anon에게는 INSERT만 허용(SELECT 권한 없음) → .select()를 붙이지 않습니다 */
+      const { error } = await this.client.from('claim_submissions').insert(row);
+      if (error) {
+        try { await this.client.storage.from('claim-pdfs').remove([path]); } catch (e) { /* ignore */ }
+        error.claimStage = 'insert';
+        if (claimErrorKind(error) === 'error') error.claimKind = 'error';
+        throw error;
+      }
+      return Object.assign({ id: '', created_at: now, updated_at: now, handled_at: null, handled_by: null }, row);
+    },
+
+    async listClaimSubmissions() {
+      if (this.mode === 'demo') {
+        const list = store.read(K.claims, []);
+        return list.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+      }
+      if (!this.isStaff()) throw new Error('직원만 접수된 청구함을 볼 수 있습니다.');
+      const { data, error } = await this.client.from('claim_submissions')
+        .select('id,created_at,updated_at,agent_key,agent_name,applicant_name,insurer_names,claim_type,status,pdf_path,pdf_name,pdf_size,agreed_at,handled_at,handled_by')
+        .order('created_at', { ascending: false })
+        .limit(300);
+      if (error) throw error;
+      return data || [];
+    },
+
+    async updateClaimSubmissionStatus(id, status) {
+      if (['대기', '완료'].indexOf(status) < 0) throw new Error('알 수 없는 처리 상태입니다.');
+      if (this.mode === 'demo') {
+        const list = store.read(K.claims, []);
+        const item = list.find((x) => x.id === id);
+        if (!item) throw new Error('접수 기록을 찾을 수 없습니다.');
+        const now = new Date().toISOString();
+        item.status = status;
+        item.updated_at = now;
+        item.handled_at = status === '완료' ? now : null;
+        item.handled_by = status === '완료' && this.session ? this.session.id : null;
+        if (!store.write(K.claims, list)) throw new Error('변경 내용을 저장하지 못했습니다.');
+        return item;
+      }
+      if (!this.isStaff()) throw new Error('직원만 접수 상태를 바꿀 수 있습니다.');
+      const { data, error } = await this.client.from('claim_submissions')
+        .update({ status })
+        .eq('id', id)
+        .select('id,created_at,updated_at,agent_key,agent_name,applicant_name,insurer_names,claim_type,status,pdf_path,pdf_name,pdf_size,agreed_at,handled_at,handled_by')
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+
+    /* PDF 내려받기용 주소 — live: 2분짜리 signed URL / demo: IndexedDB Blob URL */
+    async getClaimPdfUrl(item) {
+      if (!item || !item.pdf_path) throw new Error('저장된 청구서 파일이 없습니다.');
+      const fileName = item.pdf_name || 'claim.pdf';
+      if (this.mode === 'demo') {
+        const blob = await idbPdfs.get(item.pdf_path);
+        if (!blob) throw new Error('저장된 청구서 파일을 찾을 수 없습니다.');
+        return { url: URL.createObjectURL(blob), fileName, revoke: true };
+      }
+      if (!this.isStaff()) throw new Error('직원만 청구서 PDF를 내려받을 수 있습니다.');
+      const { data, error } = await this.client.storage.from('claim-pdfs')
+        .createSignedUrl(item.pdf_path, 120, { download: fileName });
+      if (error) throw error;
+      if (!data || !data.signedUrl) throw new Error('다운로드 주소를 만들지 못했습니다.');
+      return { url: data.signedUrl, fileName, revoke: false };
+    },
+
+    /* 접수 1건 삭제 — Storage 파일과 DB 행을 함께 삭제 */
+    async deleteClaimSubmission(item) {
+      if (!item || !item.id) throw new Error('삭제할 접수 기록이 없습니다.');
+      if (this.mode === 'demo') {
+        if (item.pdf_path) { try { await idbPdfs.del(item.pdf_path); } catch (e) { /* ignore */ } }
+        const list = store.read(K.claims, []).filter((x) => x.id !== item.id);
+        if (!store.write(K.claims, list)) throw new Error('삭제 내용을 저장하지 못했습니다.');
+        return true;
+      }
+      if (!this.isStaff()) throw new Error('직원만 접수 기록을 삭제할 수 있습니다.');
+      if (item.pdf_path) {
+        const rm = await this.client.storage.from('claim-pdfs').remove([item.pdf_path]);
+        if (rm.error) { rm.error.claimStage = 'storage-delete'; throw rm.error; }
+      }
+      const { error } = await this.client.from('claim_submissions').delete().eq('id', item.id);
+      if (error) { error.claimStage = 'db-delete'; throw error; }
+      return true;
+    },
+
+    claimErrorKind,
 
     /* ---------------- 권한 헬퍼 ---------------- */
     canEdit(post) {

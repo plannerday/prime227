@@ -29,9 +29,29 @@
 
   var COST_PER_PAGE = 50;
 
+  /* 간편청구 담당 설계사 4인 (+ 지사 공통/지정 없음) — 박OO 팀장은 담당 목록·전용 링크에서 제외 */
+  var AGENT_LIST = [
+    { key:'lim',  name:'임ㅇㅇ', role:'지사장', label:'임ㅇㅇ 지사장', aliases:['임ㅇㅇ', '임현주'] },
+    { key:'kim',  name:'김ㅇㅇ', role:'팀장',   label:'김ㅇㅇ 팀장',   aliases:['김ㅇㅇ', '김영래'] },
+    { key:'yang', name:'양ㅇㅇ', role:'팀장',   label:'양ㅇㅇ 팀장',   aliases:['양ㅇㅇ', '양선호'] },
+    { key:'hong', name:'홍ㅇㅇ', role:'팀장',   label:'홍ㅇㅇ 팀장',   aliases:['홍ㅇㅇ', '홍이제'] }
+  ];
+  var CLAIM_BASE_URL = 'https://plannerday.github.io/prime227/#claim';
+
   var state = {
     mode: '1',
     staff: false,
+    session: null,
+    agentKey: '',       // 고객이 고른(또는 전용 링크로 고정된) 담당 설계사 key
+    agentLocked: '',    // #claim?agent=kim 으로 들어오면 고정
+    myKey: '',          // 로그인한 직원 본인의 담당 설계사 key (관리자·박OO 계정은 '')
+    isAdmin: false,
+    linkPick: '',       // 관리자가 복사할 전용 링크 선택값
+    submitConsent: false,
+    submitting: false,
+    submittedSig: '',
+    submittedItem: null,
+    ci: { items: [], loaded: false, loading: false, error: '', errorKind: '', scope: 'all', status: 'all', confirmId: null, busyId: '' },
     step: 1,
     claimType: 'disease',
     insurers: new Set(),
@@ -62,6 +82,40 @@
   }
   function digits(s){ return String(s || '').replace(/\D/g, ''); }
   function wait(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  function agentByKey(k){ for(var i = 0; i < AGENT_LIST.length; i++){ if(AGENT_LIST[i].key === k) return AGENT_LIST[i]; } return null; }
+  function agentLabel(k){ var a = agentByKey(k); return a ? a.label : '지정 없음 (지사 공통)'; }
+  function agentLink(k){ return CLAIM_BASE_URL + '?agent=' + encodeURIComponent(k); }
+  function fmtKst(iso){
+    if(!iso) return '-';
+    var d = new Date(iso);
+    if(isNaN(d.getTime())) return String(iso);
+    function p(n){ return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '. ' + (d.getMonth() + 1) + '. ' + d.getDate() + '. ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function copyStr(text){
+    return new Promise(function(resolve){
+      (async function(){
+        try {
+          if(navigator.clipboard && window.isSecureContext){
+            await navigator.clipboard.writeText(text);
+            resolve(true);
+            return;
+          }
+        } catch(e) {}
+        try {
+          var ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+          document.body.appendChild(ta);
+          ta.focus(); ta.select();
+          var ok = document.execCommand('copy');
+          ta.remove();
+          resolve(!!ok);
+        } catch(e2){ resolve(false); }
+      })();
+    });
+  }
 
   var toastTimer = null;
   function toast(msg){
@@ -250,6 +304,44 @@
       clearMsg('msg1');
       if(state.step === 4) renderStep4();
     });
+  });
+
+  /* 담당 설계사 — #claim?agent=kim 이면 해당 설계사로 고정, 기본 링크면 직접 선택 */
+  function syncAgentUi(){
+    var sel = $('agentSelect'), badge = $('agentFixedBadge'), hint = $('agentHint'), box = $('agentBox');
+    if(!sel) return;
+    if(state.agentLocked){
+      sel.value = state.agentLocked;
+      sel.disabled = true;
+      if(badge){ badge.hidden = false; badge.textContent = '담당 설계사: ' + agentLabel(state.agentLocked); }
+      if(hint) hint.hidden = true;
+      if(box) box.classList.add('locked');
+    } else {
+      sel.disabled = false;
+      sel.value = agentByKey(state.agentKey) ? state.agentKey : '';
+      if(badge){ badge.hidden = true; badge.textContent = ''; }
+      if(hint) hint.hidden = false;
+      if(box) box.classList.remove('locked');
+    }
+    updateSubmitTarget();
+  }
+  function updateSubmitTarget(){
+    var t = $('claimSubmitTarget');
+    if(t) t.textContent = agentLabel(state.agentKey);
+  }
+  function setAgentParam(param){
+    var k = String(param || '').trim().toLowerCase();
+    if(k && !agentByKey(k)) k = '';
+    state.agentLocked = k;
+    state.agentKey = k;
+    clearMsg('submitStatus');
+    syncAgentUi();
+  }
+  $('agentSelect').addEventListener('change', function(){
+    if(state.agentLocked) return;
+    state.agentKey = agentByKey(this.value) ? this.value : '';
+    clearMsg('submitStatus');
+    updateSubmitTarget();
   });
 
   function renderInsurers(){
@@ -793,7 +885,133 @@
   function renderStep4(){
     renderStep4A();
     renderStep4B();
+    renderSubmitBox();
   }
+
+  /* ------------------------------------------------------------------ */
+  /* 4단계 — 지사 담당 설계사에게 바로 접수하기                          */
+  /* ------------------------------------------------------------------ */
+  function submitSig(){ return pdfStateSignature() + '|' + (state.agentKey || ''); }
+
+  function renderSubmitBox(){
+    var form = $('claimSubmitForm'), doneBox = $('claimSubmitDone');
+    if(!form || !doneBox) return;
+    var done = !!state.submittedSig && state.submittedSig === submitSig() && state.submittedItem;
+    form.hidden = done;
+    doneBox.hidden = !done;
+    if(done){
+      var it = state.submittedItem;
+      $('claimSubmitDoneTitle').textContent = '접수가 완료되었습니다. 담당 설계사 확인 후 진행됩니다.';
+      var rows = [];
+      rows.push('접수 담당: ' + esc(it.agent_name || agentLabel(state.agentKey)));
+      rows.push('보험사: ' + esc(it.insurer_names || '-'));
+      rows.push('보낸 파일: ' + esc(it.pdf_name || '-'));
+      if(it.created_at) rows.push('접수 시각: ' + esc(fmtKst(it.created_at)));
+      if(it.id) rows.push('접수번호: ' + esc(String(it.id).slice(0, 8).toUpperCase()));
+      $('claimSubmitDoneDesc').innerHTML = rows.join('<br>');
+      return;
+    }
+    updateSubmitTarget();
+    var sel = selectedInsurers(), type = getClaimType();
+    $('claimSubmitInsurers').textContent = sel.length ? sel.map(function(i){ return i.name; }).join(', ') : '-';
+    $('claimSubmitType').textContent = type.label + ' · ' + type.sub;
+    $('claimSubmitFile').textContent = state.insurers.has('samsung')
+      ? '삼성화재 공식 청구서 PDF (공식 청구서·동의서 6쪽' + (state.files.length ? ' + 첨부 ' + state.files.length + '건' : '') + ')'
+      : '보험금 청구서 요약 이미지(PNG) 1장';
+    var cb = $('claimSubmitConsent');
+    if(cb){ cb.disabled = !!state.submitting; cb.checked = !!state.submitConsent; }
+    var btn = $('btnSubmitClaim');
+    if(btn && !state.submitting){ btn.disabled = false; btn.textContent = '지사 담당 설계사에게 접수하기'; }
+  }
+
+  $('claimSubmitConsent').addEventListener('change', function(){
+    state.submitConsent = this.checked;
+    clearMsg('submitStatus');
+  });
+
+  async function buildSubmissionFile(){
+    if(state.insurers.has('samsung')){
+      var sigKey = pdfStateSignature();
+      var res = (pdfCacheState.built && pdfCacheState.sig === sigKey)
+        ? pdfCacheState.built
+        : await prepareOfficialPdf(true);
+      if(!res || !pdfCacheState.blob || pdfCacheState.sig !== sigKey){
+        throw new Error('삼성화재 공식 청구서 PDF를 만들지 못했습니다.');
+      }
+      return { blob: pdfCacheState.blob, fileName: res.fileName };
+    }
+    var blob = await buildSummaryBlob();
+    var safeName = (state.fields.name || '고객').replace(/\s+/g, '');
+    return { blob: blob, fileName: '보험금_청구서_합본_' + safeName + '_' + dateStamp() + '.png' };
+  }
+
+  async function submitClaimToBranch(){
+    if(state.submitting) return;
+    clearMsg('submitStatus');
+    if(!state.submitConsent){
+      setMsg('submitStatus', '접수하려면 아래 [필수] 개인(신용)정보·첨부서류 전송·보관 동의에 체크해 주세요.', 'err');
+      var cb = $('claimSubmitConsent');
+      if(cb) cb.focus();
+      return;
+    }
+    var sel = selectedInsurers();
+    if(sel.length === 0){
+      setMsg('submitStatus', '접수할 보험사를 먼저 선택해 주세요.', 'err');
+      return;
+    }
+    var a = agentByKey(state.agentKey);
+    var type = getClaimType();
+    var btn = $('btnSubmitClaim');
+    state.submitting = true;
+    if(btn){ btn.disabled = true; btn.textContent = '접수 중…'; }
+    var cb2 = $('claimSubmitConsent'); if(cb2) cb2.disabled = true;
+    setMsg('submitStatus', '청구서 파일을 만들고 담당 설계사에게 전송하는 중입니다…', 'info');
+    try {
+      var file = await buildSubmissionFile();
+      var item = await DB.createClaimSubmission({
+        agent_key: state.agentKey || '',
+        agent_name: a ? a.label : '지정 없음 (지사 공통)',
+        applicant_name: state.fields.name,
+        insurer_names: sel.map(function(i){ return i.name; }).join(', '),
+        claim_type: type.label + ' · ' + type.sub,
+        blob: file.blob,
+        pdf_name: file.fileName
+      });
+      state.submittedItem = {
+        id: item && item.id ? item.id : '',
+        created_at: (item && item.created_at) || new Date().toISOString(),
+        agent_name: a ? a.label : '지정 없음 (지사 공통)',
+        insurer_names: sel.map(function(i){ return i.name; }).join(', '),
+        claim_type: type.label + ' · ' + type.sub,
+        pdf_name: file.fileName,
+        pdf_size: file.blob.size || 0
+      };
+      state.submittedSig = submitSig();
+      state.submitConsent = false;
+      state.submitting = false;
+      clearMsg('submitStatus');
+      if(btn){ btn.disabled = false; btn.textContent = '지사 담당 설계사에게 접수하기'; }
+      if(cb2) cb2.disabled = false;
+      renderSubmitBox();
+      toast('접수가 완료되었습니다. 담당 설계사 확인 후 진행됩니다.');
+      return;
+    } catch(err){
+      console.error('[claim] 접수 실패', err);
+      var kind = (window.DB && DB.claimErrorKind) ? DB.claimErrorKind(err) : ((err && err.claimKind) || '');
+      if(kind === 'not_configured'){
+        setMsg('submitStatus', '아직 접수 저장소(DB) 연결 설정 전이라 바로 접수는 어려워요. 위 [실제 삼성화재 청구서 PDF 저장하기] 또는 [카톡·공유로 PDF 보내기]로 담당 설계사에게 보내 주세요.', 'info');
+      } else if(kind === 'demo_storage'){
+        setMsg('submitStatus', '이 브라우저에 파일을 저장하지 못해 접수하지 못했습니다. [실제 삼성화재 청구서 PDF 저장하기] 또는 [카톡·공유로 PDF 보내기]를 이용해 주세요.', 'err');
+      } else {
+        setMsg('submitStatus', '접수하지 못했습니다. 잠시 후 다시 시도하시거나 [실제 삼성화재 청구서 PDF 저장하기]·[카톡·공유로 PDF 보내기]로 담당 설계사에게 보내 주세요.', 'err');
+      }
+    } finally {
+      state.submitting = false;
+      if(btn){ btn.disabled = false; btn.textContent = '지사 담당 설계사에게 접수하기'; }
+      var cb3 = $('claimSubmitConsent'); if(cb3) cb3.disabled = false;
+    }
+  }
+  $('btnSubmitClaim').addEventListener('click', function(){ submitClaimToBranch(); });
 
   function renderStep4A(){
     var sel = selectedInsurers();
@@ -1021,7 +1239,7 @@
       ['사고 경위', orDash(state.fields.accidentDesc)],
       ['병원명', orDash(state.fields.hospital)],
       ['진단명', orDash(state.fields.diagnosis)],
-      ['작성일', formatDateKR() + ' · 서버 저장 0%']
+      ['작성일', formatDateKR()]
     ]);
     function fitFill(text, x, ty, maxW, base, min, weight){
       var sz = base;
@@ -1562,20 +1780,39 @@
   $('prev4').addEventListener('click', function(){ setStep(3); });
 
   /* ------------------------------------------------------------------ */
-  /* 1안 / 2안 탭                                                        */
+  /* 1안 / 2안 / 📥 접수된 청구함 모드 전환                              */
   /* ------------------------------------------------------------------ */
+  function applyModeVisibility(){
+    var inb = state.mode === 'inbox' && state.staff;
+    var qf = qs('.quickfill'), stp = qs('.stepper'), cmp = $('claimCompare');
+    if(qf) qf.hidden = inb;
+    if(stp) stp.hidden = inb;
+    if(cmp) cmp.hidden = !state.staff || inb;
+    for(var i = 1; i <= 4; i++){
+      var sec = $('step' + i);
+      if(sec) sec.hidden = inb ? true : (i !== state.step);
+    }
+    $('claimInbox').hidden = !inb;
+    $('finalA').hidden = inb ? true : (state.mode !== '1');
+    $('finalB').hidden = inb ? true : (state.mode !== '2');
+  }
+
   function setMode(m){
-    if(m === '2' && !state.staff) m = '1';
+    if(m !== '1' && !state.staff) m = '1';
+    if(m === 'inbox' && !state.staff) m = '1';
+    if(m !== '1' && m !== '2' && m !== 'inbox') m = '1';
     state.mode = m;
     qsa('.tab').forEach(function(t){
       t.setAttribute('aria-selected', t.dataset.mode === m ? 'true' : 'false');
     });
     $('modeNote').textContent = m === '1'
-      ? '1안은 고객 폰 안에서만 청구서를 조립해 PDF·이미지로 저장하거나 카카오톡·공유 시트로 설계사에게 바로 전달한 뒤 PC팩스로 0원 발송하는 방식입니다.'
-      : '2안은 직원 전용 · 팩스 API 연동 전 시연 모드입니다. 실제 유료 팩스 API를 연결하기 전까지는 버튼을 눌러도 실제 팩스가 전송되지 않으며, 페이지 수 기준 1장당 약 50원(예: 10장 약 500원)의 비용 구조를 미리 체험하는 화면입니다.';
-    $('finalA').hidden = (m !== '1');
-    $('finalB').hidden = (m !== '2');
-    if(state.step === 4){ renderStep4(); }
+      ? '1안은 고객 폰 안에서만 청구서를 조립해 PDF·이미지로 저장하거나 카카오톡·공유 시트로 설계사에게 바로 전달한 뒤 PC팩스로 0원 발송하는 방식입니다. 4단계에서 [지사 담당 설계사에게 바로 접수하기]로 바로 보낼 수도 있습니다.'
+      : (m === '2'
+        ? '2안은 직원 전용 · 팩스 API 연동 전 시연 모드입니다. 실제 유료 팩스 API를 연결하기 전까지는 버튼을 눌러도 실제 팩스가 전송되지 않으며, 페이지 수 기준 1장당 약 50원(예: 10장 약 500원)의 비용 구조를 미리 체험하는 화면입니다.'
+        : '직원 전용 · 접수된 청구함입니다. 고객이 보낸 청구서를 확인하고 PDF 내려받기·처리 완료·삭제를 할 수 있습니다.');
+    applyModeVisibility();
+    if(m === 'inbox'){ loadClaimInbox(); }
+    else if(state.step === 4){ renderStep4(); }
   }
   qsa('.tab').forEach(function(t){
     t.addEventListener('click', function(){ setMode(t.dataset.mode); });
@@ -1634,20 +1871,352 @@
   $('btnFill').addEventListener('click', fillExample);
 
   /* ------------------------------------------------------------------ */
-  /* 로그인 분기 — 고객(비로그인)은 1안만 / 직원은 1안·2안 탭 모두       */
+  /* 직원 전용 — 내 전용 청구 링크 복사                                  */
   /* ------------------------------------------------------------------ */
-  function setStaff(on){
-    state.staff = !!on;
-    if(ROOT) ROOT.setAttribute('data-staff', state.staff ? '1' : '0');
-    qsa('.claim-staff-only').forEach(function(el){ el.hidden = !state.staff; });
-    if(!state.staff){ setMode('1'); }
-    else if(state.step === 4){ renderStep4(); }
+  function mySessionKey(s){
+    if(!s || s.role === 'admin') return '';
+    var email = String(s.email || '').toLowerCase();
+    var m = /^([a-z0-9]+)@/.exec(email);
+    if(m && agentByKey(m[1])) return m[1];
+    var id = String(s.id || '');
+    if(/^staff-(lim|kim|yang|hong)$/.test(id)) return id.slice(6);
+    /* 데모 모드 계정 매핑 — 박(staff-park)은 간편청구 담당에서 제외 */
+    var demoMap = { 'staff-kim': 'lim', 'staff-lee': 'kim', 'staff-choi': 'yang', 'staff-jung': 'hong' };
+    if(demoMap[id]) return demoMap[id];
+    var name = String(s.name || '').trim();
+    for(var i = 0; i < AGENT_LIST.length; i++){
+      var a = AGENT_LIST[i];
+      if(name === a.name || a.aliases.indexOf(name) >= 0) return a.key;
+    }
+    if(s.role === 'branch_manager') return 'lim';
+    return '';
   }
-  window.PRIME_CLAIM = { setStaff: setStaff, setMode: setMode, getState: function(){ return state; } };
+
+  function syncMyLinkUi(){
+    var btn = $('claimMyLinkCopy'), pick = $('claimMyLinkPick'), st = $('claimMyLinkState');
+    if(!btn || !pick || !st) return;
+    if(!state.staff){
+      btn.hidden = true; pick.hidden = true; st.hidden = true;
+      btn.classList.remove('copied');
+      $('claimMyLinkCopyLabel').textContent = '내 전용 청구 링크 복사';
+      st.textContent = '';
+      return;
+    }
+    btn.classList.remove('copied');
+    $('claimMyLinkCopyLabel').textContent = '내 전용 청구 링크 복사';
+    if(state.isAdmin){
+      btn.hidden = false; pick.hidden = false; st.hidden = false; btn.disabled = false;
+      if(!pick.options.length){
+        pick.innerHTML = '<option value="">기본 링크 (#claim · 고객이 담당 설계사 선택)</option>' +
+          AGENT_LIST.map(function(a){ return '<option value="' + a.key + '">' + esc(a.label) + ' 전용 (#claim?agent=' + a.key + ')</option>'; }).join('');
+      }
+      pick.value = state.linkPick || '';
+      st.classList.remove('err');
+      st.textContent = '관리자 계정 · 기본 링크를 복사하거나, 옆에서 설계사를 골라 전용 링크를 복사할 수 있습니다.';
+    } else if(state.myKey){
+      btn.hidden = false; pick.hidden = true; st.hidden = false; btn.disabled = false;
+      st.classList.remove('err');
+      st.textContent = '내 전용 링크: ' + agentLink(state.myKey);
+    } else {
+      btn.hidden = true; pick.hidden = true; st.hidden = false;
+      st.classList.remove('err');
+      st.textContent = '이 계정은 간편청구 담당 설계사로 지정되어 있지 않습니다. 접수된 청구함은 전체 보기로 확인할 수 있습니다.';
+    }
+  }
+
+  function myLinkTarget(){
+    if(state.isAdmin) return state.linkPick ? agentLink(state.linkPick) : CLAIM_BASE_URL;
+    return state.myKey ? agentLink(state.myKey) : '';
+  }
+
+  var myLinkCopyTimer = null;
+  async function copyMyClaimLink(){
+    if(!state.staff) return;
+    var url = myLinkTarget();
+    var btn = $('claimMyLinkCopy'), st = $('claimMyLinkState');
+    if(!url){ toast('이 계정은 전용 링크가 없습니다.', 'err'); return; }
+    var ok = await copyStr(url);
+    var lab = $('claimMyLinkCopyLabel');
+    btn.classList.toggle('copied', ok);
+    lab.textContent = ok ? '복사됐어요 ✓' : '내 전용 청구 링크 복사';
+    st.textContent = ok ? '복사됐어요 — ' + url : '복사가 막혔어요. 주소창에서 직접 복사해 주세요: ' + url;
+    st.classList.toggle('err', !ok);
+    clearTimeout(myLinkCopyTimer);
+    myLinkCopyTimer = setTimeout(function(){
+      btn.classList.remove('copied');
+      lab.textContent = '내 전용 청구 링크 복사';
+      syncMyLinkUi();
+    }, 2800);
+    toast(ok ? '내 전용 청구 링크를 복사했습니다.' : '링크를 복사하지 못했습니다.', ok ? 'ok' : 'err');
+  }
+  $('claimMyLinkCopy').addEventListener('click', copyMyClaimLink);
+  $('claimMyLinkPick').addEventListener('change', function(){
+    state.linkPick = this.value || '';
+    syncMyLinkUi();
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* 직원 전용 — 📥 접수된 청구함                                        */
+  /* ------------------------------------------------------------------ */
+  async function loadClaimInbox(manualToast){
+    if(!state.staff || state.ci.loading) return;
+    state.ci.loading = true;
+    state.ci.error = ''; state.ci.errorKind = '';
+    if(state.mode === 'inbox') renderClaimInbox();
+    try {
+      var rows = await DB.listClaimSubmissions();
+      state.ci.items = rows || [];
+      state.ci.loaded = true;
+      if(!state.ci.items.some(function(x){ return x.id === state.ci.confirmId; })) state.ci.confirmId = null;
+    } catch(err){
+      console.error('[claim inbox] 불러오기 실패', err);
+      state.ci.items = [];
+      state.ci.loaded = true;
+      state.ci.error = (err && err.message) || String(err);
+      state.ci.errorKind = (window.DB && DB.claimErrorKind) ? DB.claimErrorKind(err) : ((err && err.claimKind) || 'error');
+    } finally {
+      state.ci.loading = false;
+      if(state.mode === 'inbox') renderClaimInbox();
+    }
+    if(manualToast){
+      if(state.ci.error) toast('접수함을 불러오지 못했습니다.', 'err');
+      else toast('접수함을 새로고침했습니다.', 'ok');
+    }
+  }
+
+  function ciStatusLabel(s){ return s === '완료' ? '처리 완료' : '접수 대기'; }
+
+  function ciCardHtml(x){
+    var confirming = state.ci.confirmId === x.id;
+    var busy = state.ci.busyId === x.id;
+    var done = x.status === '완료';
+    var ag = x.agent_key ? agentByKey(x.agent_key) : null;
+    var agLabel = ag ? ag.label : ((x.agent_name && x.agent_name.indexOf('지정 없음') < 0) ? x.agent_name : '지정 없음 (지사 공통)');
+    var dis = busy ? ' disabled' : '';
+    return '<article class="ci-card' + (done ? ' done' : '') + '" data-ci-id="' + esc(x.id) + '">' +
+      '<div class="ci-card-top">' +
+        '<span class="ci-agent-badge">👤 담당: ' + esc(agLabel) + '</span>' +
+        '<span class="ci-status-badge' + (done ? ' done' : '') + '">' + esc(ciStatusLabel(x.status)) + '</span>' +
+        '<time class="ci-time">접수 ' + esc(fmtKst(x.created_at)) + '</time>' +
+      '</div>' +
+      '<div class="ci-card-main">' +
+        '<strong class="ci-name">' + esc(x.applicant_name || '이름 없음') + '</strong>' +
+        '<span class="ci-chip">' + esc(x.claim_type || '-') + '</span>' +
+      '</div>' +
+      '<p class="ci-line"><span>보험사</span> ' + esc(x.insurer_names || '-') + '</p>' +
+      '<p class="ci-line"><span>파일</span> ' + esc(x.pdf_name || '청구서') + (x.pdf_size ? ' · ' + esc(fmtSize(x.pdf_size)) : '') + '</p>' +
+      '<div class="ci-actions">' +
+        '<button type="button" class="ci-btn primary" data-ci-pdf="' + esc(x.id) + '"' + dis + '>📄 PDF 내려받기</button>' +
+        '<button type="button" class="ci-btn" data-ci-toggle="' + esc(x.id) + '"' + dis + '>' + (done ? '대기 되돌리기' : '처리 완료') + '</button>' +
+        '<button type="button" class="ci-btn danger" data-ci-del="' + esc(x.id) + '"' + dis + '>삭제</button>' +
+      '</div>' +
+      (confirming
+        ? '<div class="ci-confirm">' +
+            '<p><b>이 접수를 삭제할까요?</b><br>보관된 청구서 파일과 접수 기록이 함께 삭제되며 되돌릴 수 없습니다.</p>' +
+            '<div class="ci-confirm-acts">' +
+              '<button type="button" class="ci-btn danger" data-ci-del-ok="' + esc(x.id) + '"' + dis + '>삭제 확인</button>' +
+              '<button type="button" class="ci-btn" data-ci-del-cancel="' + esc(x.id) + '">취소</button>' +
+            '</div>' +
+          '</div>' : '') +
+    '</article>';
+  }
+
+  function renderClaimInbox(){
+    var box = $('claimInbox');
+    if(!box) return;
+    if(!state.staff){ box.innerHTML = ''; return; }
+    var items = state.ci.items || [];
+    var scope = state.ci.scope || 'all';
+    var statusF = state.ci.status || 'all';
+    var isAdm = state.isAdmin, myKey = state.myKey;
+    var mineUnavailable = scope === 'mine' && !isAdm && !myKey;
+    function inScope(x){
+      if(scope !== 'mine') return true;
+      if(isAdm) return !x.agent_key;
+      return !!myKey && x.agent_key === myKey;
+    }
+    var mineCount = isAdm
+      ? items.filter(function(x){ return !x.agent_key; }).length
+      : (myKey ? items.filter(function(x){ return x.agent_key === myKey; }).length : 0);
+    var scoped = mineUnavailable ? [] : items.filter(inScope);
+    var pend = scoped.filter(function(x){ return x.status !== '완료'; }).length;
+    var doneN = scoped.filter(function(x){ return x.status === '완료'; }).length;
+    var list = scoped.filter(function(x){
+      if(statusF === '대기') return x.status !== '완료';
+      if(statusF === '완료') return x.status === '완료';
+      return true;
+    });
+    var mineLabel = isAdm ? '지사 공통만 보기' : '내 담당만 보기';
+    var fbtn = function(attr, val, label, on){
+      return '<button type="button" class="ci-fbtn' + (on ? ' on' : '') + '" ' + attr + '="' + esc(val) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + esc(label) + '</button>';
+    };
+
+    var body;
+    if(state.ci.loading && !state.ci.loaded){
+      body = '<div class="ci-empty">접수된 청구서를 불러오는 중…</div>';
+    } else if(state.ci.error){
+      if(state.ci.errorKind === 'not_configured'){
+        body = '<div class="ci-empty ci-empty-warn"><b>접수함 저장소가 아직 연결되지 않았습니다</b>' +
+          '<p>Supabase SQL Editor에서 <code>supabase/2026-12-29-claims-inbox.sql</code>을 한 번 실행하면 고객이 접수한 청구서가 이곳에 쌓입니다.</p>' +
+          '<p class="ci-err-detail">' + esc(state.ci.error) + '</p>' +
+          '<button type="button" class="ci-btn" id="ciRefreshRetry">다시 확인</button></div>';
+      } else {
+        body = '<div class="ci-empty ci-empty-warn"><b>접수함을 불러오지 못했습니다</b>' +
+          '<p>' + esc(state.ci.error) + '</p>' +
+          '<button type="button" class="ci-btn" id="ciRefreshRetry">다시 확인</button></div>';
+      }
+    } else if(!state.ci.loaded || state.ci.loading){
+      body = '<div class="ci-empty">접수된 청구서를 불러오는 중…</div>';
+    } else if(mineUnavailable){
+      body = '<div class="ci-empty"><b>담당 설계사로 지정되지 않은 계정입니다</b>전체 보기에서 접수된 청구서를 확인해 주세요.</div>';
+    } else if(list.length === 0){
+      body = '<div class="ci-empty"><b>' + (items.length === 0 ? '아직 접수된 청구서가 없습니다' : '조건에 맞는 접수된 청구서가 없습니다') + '</b>' +
+        (items.length === 0 ? '고객이 간편청구 4단계의 [지사 담당 설계사에게 바로 접수하기]로 보내면 여기에 표시됩니다.' : '위의 담당 범위·처리 상태 필터를 바꿔 보세요.') + '</div>';
+    } else {
+      body = '<div class="ci-list">' + list.map(ciCardHtml).join('') + '</div>';
+    }
+
+    box.innerHTML =
+      '<div class="ci-head">' +
+        '<div class="ci-head-l">' +
+          '<p class="eyebrow">STAFF · 접수된 청구함</p>' +
+          '<h2 class="ci-title">📥 접수된 청구함 <span class="ci-total">총 ' + items.length + '건</span></h2>' +
+          '<p class="ci-sub">고객이 [지사 담당 설계사에게 바로 접수하기]로 보낸 청구서입니다. 파일은 비공개 보관함에 저장되며 로그인한 지사 직원만 내려받을 수 있습니다.</p>' +
+        '</div>' +
+        '<button type="button" class="ci-refresh" id="ciRefresh"' + (state.ci.loading ? ' disabled' : '') + '>' + (state.ci.loading ? '불러오는 중…' : '↻ 새로고침') + '</button>' +
+      '</div>' +
+      '<div class="ci-filters">' +
+        '<div class="ci-fgroup" role="group" aria-label="담당 범위">' +
+          fbtn('data-ci-scope', 'all', '전체 보기 ' + items.length, scope === 'all') +
+          fbtn('data-ci-scope', 'mine', mineLabel + ' ' + mineCount, scope === 'mine') +
+        '</div>' +
+        '<div class="ci-fgroup" role="group" aria-label="처리 상태">' +
+          fbtn('data-ci-statusf', 'all', '전체 상태 ' + scoped.length, statusF === 'all') +
+          fbtn('data-ci-statusf', '대기', '접수 대기 ' + pend, statusF === '대기') +
+          fbtn('data-ci-statusf', '완료', '처리 완료 ' + doneN, statusF === '완료') +
+        '</div>' +
+      '</div>' +
+      body;
+  }
+
+  function ciFind(id){ return (state.ci.items || []).filter(function(x){ return x.id === id; })[0] || null; }
+
+  async function handleClaimPdf(id){
+    var item = ciFind(id);
+    if(!item || state.ci.busyId) return;
+    state.ci.busyId = id; renderClaimInbox();
+    try {
+      var got = await DB.getClaimPdfUrl(item);
+      var a = document.createElement('a');
+      a.href = got.url;
+      a.download = got.fileName || item.pdf_name || 'claim.pdf';
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      if(got.revoke) setTimeout(function(){ try { URL.revokeObjectURL(got.url); } catch(e) {} }, 8000);
+      toast('청구서 PDF를 내려받습니다.');
+    } catch(err){
+      console.error('[claim inbox] PDF 내려받기 실패', err);
+      toast('PDF를 내려받지 못했습니다. ' + ((err && err.message) || ''), 'err');
+    }
+    state.ci.busyId = ''; renderClaimInbox();
+  }
+
+  async function handleClaimToggle(id){
+    var item = ciFind(id);
+    if(!item || state.ci.busyId) return;
+    var next = item.status === '완료' ? '대기' : '완료';
+    state.ci.busyId = id; state.ci.confirmId = null; renderClaimInbox();
+    try {
+      var saved = await DB.updateClaimSubmissionStatus(id, next);
+      item.status = (saved && saved.status) || next;
+      item.handled_at = (saved && saved.handled_at !== undefined) ? saved.handled_at : (next === '완료' ? new Date().toISOString() : null);
+      item.updated_at = (saved && saved.updated_at) || new Date().toISOString();
+      toast(next === '완료' ? '처리 완료로 바꿨습니다.' : '접수 대기로 되돌렸습니다.', 'ok');
+    } catch(err){
+      console.error('[claim inbox] 상태 변경 실패', err);
+      toast('상태를 바꾸지 못했습니다. ' + ((err && err.message) || ''), 'err');
+    }
+    state.ci.busyId = ''; renderClaimInbox();
+  }
+
+  async function handleClaimDelete(id){
+    var item = ciFind(id);
+    if(!item || state.ci.busyId) return;
+    state.ci.busyId = id; renderClaimInbox();
+    try {
+      await DB.deleteClaimSubmission(item);
+      state.ci.items = (state.ci.items || []).filter(function(x){ return x.id !== id; });
+      state.ci.confirmId = null;
+      toast('삭제했습니다. 청구서 파일과 접수 기록을 함께 지웠습니다.', 'ok');
+    } catch(err){
+      console.error('[claim inbox] 삭제 실패', err);
+      state.ci.confirmId = null;
+      toast('삭제하지 못했습니다. ' + ((err && err.message) || ''), 'err');
+    }
+    state.ci.busyId = ''; renderClaimInbox();
+  }
+
+  $('claimInbox').addEventListener('click', function(e){
+    if(!state.staff) return;
+    var t = e.target;
+    var b;
+    if((b = t.closest('[data-ci-scope]'))){ state.ci.scope = b.dataset.ciScope === 'mine' ? 'mine' : 'all'; state.ci.confirmId = null; renderClaimInbox(); return; }
+    if((b = t.closest('[data-ci-statusf]'))){ state.ci.status = b.dataset.ciStatusf || 'all'; state.ci.confirmId = null; renderClaimInbox(); return; }
+    if(t.closest('#ciRefresh') || t.closest('#ciRefreshRetry')){ loadClaimInbox(true); return; }
+    if((b = t.closest('[data-ci-pdf]'))){ handleClaimPdf(b.dataset.ciPdf); return; }
+    if((b = t.closest('[data-ci-toggle]'))){ handleClaimToggle(b.dataset.ciToggle); return; }
+    if((b = t.closest('[data-ci-del]'))){ state.ci.confirmId = b.dataset.ciDel; renderClaimInbox(); return; }
+    if((b = t.closest('[data-ci-del-cancel]'))){ state.ci.confirmId = null; renderClaimInbox(); return; }
+    if((b = t.closest('[data-ci-del-ok]'))){ handleClaimDelete(b.dataset.ciDelOk); return; }
+  });
+
+  /* ------------------------------------------------------------------ */
+  /* 로그인 분기 — 고객(비로그인)은 1안만 / 직원은 1안·2안·📥 접수함     */
+  /* ------------------------------------------------------------------ */
+  function setStaff(on, session){
+    state.staff = !!on;
+    state.session = state.staff ? (session || (window.DB && DB.getSession ? DB.getSession() : null)) : null;
+    if(ROOT) ROOT.setAttribute('data-staff', state.staff ? '1' : '0');
+    if(state.staff){
+      var s = state.session || {};
+      state.isAdmin = s.role === 'admin';
+      state.myKey = mySessionKey(s);
+    } else {
+      state.isAdmin = false;
+      state.myKey = '';
+      state.linkPick = '';
+      state.ci.items = [];
+      state.ci.loaded = false;
+      state.ci.loading = false;
+      state.ci.error = ''; state.ci.errorKind = '';
+      state.ci.confirmId = null; state.ci.busyId = '';
+      state.ci.scope = 'all'; state.ci.status = 'all';
+      var inboxBox = $('claimInbox');
+      if(inboxBox) inboxBox.innerHTML = '';
+    }
+    qsa('.claim-staff-only').forEach(function(el){ el.hidden = !state.staff; });
+    syncMyLinkUi();
+    if(!state.staff){
+      setMode('1');
+    } else {
+      applyModeVisibility();
+      if(state.mode === 'inbox'){ loadClaimInbox(); }
+      else if(state.step === 4){ renderStep4(); }
+    }
+  }
+  window.PRIME_CLAIM = {
+    setStaff: setStaff,
+    setMode: setMode,
+    setAgentParam: setAgentParam,
+    getState: function(){ return state; }
+  };
 
   /* ------------------------------------------------------------------ */
   /* 초기화                                                              */
   /* ------------------------------------------------------------------ */
+  setAgentParam('');
   setStaff(false);
   paintSigBlank();
   paintBenSigBlank();

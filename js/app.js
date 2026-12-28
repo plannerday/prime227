@@ -121,7 +121,8 @@
     iqPubPinErr: '',
     iqPubOpenId: null,  // 비밀번호로 열람 성공한 문의 id
     iqPubDetail: null,  // { content, staff_reply, replied_at }
-    iqExOpen: null      // 펼쳐진 [안내 예시] key
+    iqExOpen: null,     // 펼쳐진 [안내 예시] key
+    claimAgentParam: '' // 간편청구 전용 링크 #claim?agent=kim 의 담당 설계사 key
   };
 
   /* 도구(섹션)로 전환되는 뷰 목록 */
@@ -129,8 +130,8 @@
 
   /* 2026-12-22 상단 메뉴 고정 + 본문 뷰 전환
      · 헤더는 그대로 두고, 메뉴를 누르면 아래 본문 영역만 그 화면으로 바꿉니다.
-     · home  : 메인(히어로 + 설계사 5인 + 바로가기 배너 + 최신 글)
-     · board : 게시판 단독(카테고리·검색 포함)  · about : 지점 소개(설계사 5인 카드)
+     · home  : 메인(히어로 + 설계사 4인 + 바로가기 배너 + 최신 글)
+     · board : 게시판 단독(카테고리·검색 포함)  · about : 지점 소개(설계사 4인 카드)
      · 나머지 : 각 도구 섹션 단독 */
   const VIEWS = {
     home:      ['#hero', '#homeInquiries', '#profiles', '#qcTeaser', '#quickRow', '#board'],
@@ -152,6 +153,20 @@
   const CLAIM_SHARE_URL = 'https://plannerday.github.io/prime227/#claim';
   /* 공유 링크(#claimdocs · #newyear …)로 열 수 있는 뷰 */
   const HASH_VIEWS = TOOL_VIEWS.concat(['about']);
+
+  /* 해시 라우트 파싱 — #claim?agent=kim 처럼 ?쿼리(전용 링크)를 함께 읽습니다 */
+  function parseHashRoute() {
+    const raw = (location.hash || '').replace(/^#/, '');
+    const qi = raw.indexOf('?');
+    const view = qi >= 0 ? raw.slice(0, qi) : raw;
+    let params = null;
+    try { params = new URLSearchParams(qi >= 0 ? raw.slice(qi + 1) : ''); } catch (e) { params = null; }
+    const agent = params ? String(params.get('agent') || '').trim().toLowerCase() : '';
+    return { view: view, agent: agent };
+  }
+  function applyClaimAgentFromHash(h) {
+    if (window.PRIME_CLAIM && typeof window.PRIME_CLAIM.setAgentParam === 'function') window.PRIME_CLAIM.setAgentParam((h && h.agent) || '');
+  }
 
   /* ------------------------------------------------------------- 토스트 */
   let toastTimer = [];
@@ -251,7 +266,7 @@
     return banner || basic || null;
   }
 
-  // 배너에 없는 계정(관리자)은 연락처 대신 '상담 설계사 5인' 안내를 보여줍니다.
+  // 배너에 없는 계정(관리자)은 연락처 대신 '상담 설계사 4인' 안내를 보여줍니다.
   const isContactless = (s) => !s || s.role === 'admin' || (!s.phone && !s.open_chat_url);
 
   /* =================================================================
@@ -357,13 +372,13 @@
     const lede = $('#heroLede'), sdesc = $('#staffDesc');
     if (lede) {
       lede.textContent = reachable
-        ? '실손·진단·자동차 보상 사례를 지점 설계사 5인이 직접 정리합니다. 작성자 배지를 누르면 그 설계사에게 바로 연결됩니다.'
-        : '실손·진단·자동차 보상 사례를 지점 설계사 5인이 직접 정리합니다. 상담 연결은 연락처 등록 후 열립니다.';
+        ? '실손·진단·자동차 보상 사례를 지점 설계사 4인이 직접 정리합니다. 작성자 배지를 누르면 그 설계사에게 바로 연결됩니다.'
+        : '실손·진단·자동차 보상 사례를 지점 설계사 4인이 직접 정리합니다. 상담 연결은 연락처 등록 후 열립니다.';
     }
     if (sdesc) {
       sdesc.innerHTML = reachable
-        ? '지사장 1인 · 설계사 4인 · <b>오픈채팅 / 전화 / 문자</b>로 바로 연결'
-        : '지사장 1인 · 설계사 4인 · <b>연락처 준비 중</b>';
+        ? '지사장 1인 · 설계사 3인 · <b>오픈채팅 / 전화 / 문자</b>로 바로 연결'
+        : '지사장 1인 · 설계사 3인 · <b>연락처 준비 중</b>';
     }
     const btn = $('#openChatAll');
     if (btn) btn.firstChild.textContent = `${state.banner.length}인 오픈채팅 입장\n            `;
@@ -406,7 +421,7 @@
     const sec = $('#claim');
     if (sec) sec.setAttribute('data-staff', staff ? '1' : '0');
     if (window.PRIME_CLAIM && typeof window.PRIME_CLAIM.setStaff === 'function') {
-      window.PRIME_CLAIM.setStaff(staff);
+      window.PRIME_CLAIM.setStaff(staff, DB.getSession ? DB.getSession() : null);
     } else {
       const tabs = $('#claimTabs');
       if (tabs) tabs.hidden = !staff;
@@ -758,7 +773,7 @@
           <div class="ci"><b>${esc(staff.name)}</b><span>${esc(staff.title || DB.roleLabel(staff.role))}</span></div>
         </div>
         <div class="cbtns" style="grid-template-columns:1fr">
-          <button class="cb" type="button" data-consult-list>상담 설계사 5인 보기</button>
+          <button class="cb" type="button" data-consult-list>상담 설계사 4인 보기</button>
         </div>
       </div>`;
     }
@@ -797,7 +812,7 @@
         ${isContactless(staff)
           ? `<p class="pf-note" style="margin-top:14px">사이트 관리자는 상담 배너에 표시되지 않습니다. 상담은 지점 설계사에게 연결해 주세요.</p>
              <div class="pf-acts" style="grid-template-columns:1fr">
-               <button class="btn btn-navy" type="button" data-consult-list>상담 설계사 5인 보기</button>
+               <button class="btn btn-navy" type="button" data-consult-list>상담 설계사 4인 보기</button>
              </div>`
           : `<div class="pf-info"><span>전화</span><b>${esc(staff.phone || '-')}</b></div>
              <div class="pf-info"><span>오픈채팅</span><b>${isPlaceholderChat(staff.open_chat_url) ? '미등록 (지사장 설정에서 등록)' : '등록됨'}</b></div>
@@ -895,7 +910,11 @@
     if (!opts || opts.hash !== false) {
       try {
         const base = location.pathname + location.search;
-        history.replaceState(null, '', HASH_VIEWS.indexOf(name) >= 0 ? '#' + name : base);
+        /* 간편청구를 전용 링크(#claim?agent=kim)로 연 경우에는 그 링크를 유지합니다 */
+        const hashName = (name === 'claim' && state.claimAgentParam)
+          ? 'claim?agent=' + encodeURIComponent(state.claimAgentParam)
+          : name;
+        history.replaceState(null, '', HASH_VIEWS.indexOf(name) >= 0 ? '#' + hashName : base);
       } catch (e) { /* 파일 모드 등 해시를 바꿀 수 없는 환경은 건너뜁니다 */ }
     }
     /* 화면을 바꾸면 스크롤을 맨 위(헤더 아래 첫 화면)로 되돌립니다 */
@@ -1256,12 +1275,12 @@
     const ctaHtml = `
       <div class="sl-cta">
         <div class="cl">
-          <span class="sl-tag">CONSULT · 지점 설계사 5인</span>
+          <span class="sl-tag">CONSULT · 지점 설계사 4인</span>
           <b>이 결과, 지사장·팀장에게 그대로 물어보세요</b>
           <p>입력값은 저장되지 않습니다. 화면에 보이는 조건만 말씀하셔도 됩니다. 오픈채팅·전화·문자로 바로 답합니다.</p>
         </div>
         <div class="acts">
-          <button type="button" class="sl-qbtn" id="slAskAll">5인 상담 연결
+          <button type="button" class="sl-qbtn" id="slAskAll">4인 상담 연결
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
           </button>
           ${leadBtns ? `<div class="sl-cbrow">${leadBtns}</div>` : ''}
@@ -1334,7 +1353,7 @@
         <p class="sl-src">근거 자료: 금융위원회 「5세대 실손보험 Q&A」(2026.5) · 금융위 보도자료(2026.11.19, 2026.11.23 계약전환·선택형 할인 시행) · 손해보험협회 4·5세대 실손 상품구조 비교 · 금융감독원 실손 재가입 가이드라인(2026.6).</p>
         <div class="sl-again">
           <button class="qc-back" type="button" id="slAgain">조건 바꿔 다시 계산</button>
-          <button class="qc-back" type="button" id="slProfiles">설계사 5인 카드 보기</button>
+          <button class="qc-back" type="button" id="slProfiles">설계사 4인 카드 보기</button>
         </div>
       </div>`;
 
@@ -1512,7 +1531,7 @@
         <p>결론은 증권과 약관을 놓고 봐야 나옵니다. 화면 내용을 그대로 말씀하셔도 됩니다.</p>
       </div>
       <div class="acts">
-        <button class="dq-qbtn" type="button" id="dqConsult">5인 상담 연결 ${I.arrow}</button>
+        <button class="dq-qbtn" type="button" id="dqConsult">4인 상담 연결 ${I.arrow}</button>
         ${lead ? `<div class="dq-crow">${contactBtns(lead, 'dq-cb')}</div>` : ''}
       </div>
       ${lead ? `<div class="dq-ctanote" style="flex:1 1 100%">${esc(lead.name)} ${lead.role === 'branch_manager' ? '지사장' : ''} 바로 연결 · ${esc(hours)}</div>` : ''}`;
@@ -1950,7 +1969,7 @@
         <p>질문에 답이 있어도 실제 적용은 증권·약관을 봐야 합니다. 궁금한 질문 번호만 말씀하셔도 돼요.</p>
       </div>
       <div class="acts">
-        <button class="dq-qbtn" type="button" id="fqConsult">5인 상담 연결 ${I.arrow}</button>
+        <button class="dq-qbtn" type="button" id="fqConsult">4인 상담 연결 ${I.arrow}</button>
         ${lead ? `<div class="dq-crow">${contactBtns(lead, 'dq-cb')}</div>` : ''}
       </div>
       ${lead ? `<div class="dq-ctanote" style="flex:1 1 100%">${esc(lead.name)} ${lead.role === 'branch_manager' ? '지사장' : ''} 바로 연결 · ${esc(hours)}</div>` : ''}`;
@@ -2672,7 +2691,7 @@
         html: `
           <p style="font-size:12.5px;line-height:1.9;color:var(--body)">
             <b style="color:var(--navy)">${esc(bi.full)}</b>는 보험 보상·청구 정보를 지점 설계사가 직접 정리해 공유하는 공간입니다.
-            상담은 지점 설계사 5인(지사장 1 · 설계사 4)이 맡고 있습니다.
+            상담은 지점 설계사 4인(지사장 1 · 설계사 3)이 맡고 있습니다.
           </p>
           <div class="pf-info" style="margin-top:12px"><span>상담 시간</span><b>${esc(s.hours || '-')}</b></div>
           <div class="pf-info"><span>토요일</span><b>${esc(s.saturday || '-')}</b></div>
@@ -3009,7 +3028,7 @@
         <p>병원에서 받은 서류를 찍어 보내 주시면 빠진 항목을 확인해 드립니다. 이름·주민등록번호는 가리고 보내셔도 됩니다.</p>
       </div>
       <div class="acts">
-        <button class="dq-qbtn" type="button" id="cdConsult">5인 상담 연결 ${I.arrow}</button>
+        <button class="dq-qbtn" type="button" id="cdConsult">4인 상담 연결 ${I.arrow}</button>
         ${lead ? `<div class="dq-crow">${contactBtns(lead, 'dq-cb')}</div>` : ''}
       </div>
       ${lead ? `<div class="dq-ctanote" style="flex:1 1 100%">${esc(lead.name)} ${lead.role === 'branch_manager' ? '지사장' : ''} 바로 연결 · ${esc(hours)}</div>` : ''}`;
@@ -3138,7 +3157,7 @@
         <p>내 실손 세대와 갱신 시점, 자동차보험 만기만 알려 주시면 해당되는 것만 짚어 드립니다.</p>
       </div>
       <div class="acts">
-        <button class="dq-qbtn" type="button" id="nyConsult">5인 상담 연결 ${I.arrow}</button>
+        <button class="dq-qbtn" type="button" id="nyConsult">4인 상담 연결 ${I.arrow}</button>
         ${lead ? `<div class="dq-crow">${contactBtns(lead, 'dq-cb')}</div>` : ''}
       </div>
       ${lead ? `<div class="dq-ctanote" style="flex:1 1 100%">${esc(lead.name)} ${lead.role === 'branch_manager' ? '지사장' : ''} 바로 연결 · ${esc(hours)}</div>` : ''}`;
@@ -3993,13 +4012,24 @@
     bindShell();
     syncScrollPad();
     window.addEventListener('resize', syncScrollPad);
-    /* 공유 링크(#claimdocs · #newyear …)로 들어오면 그 화면을 바로 엽니다 */
-    const startView = (location.hash || '').replace(/^#/, '');
+    /* 공유 링크(#claimdocs · #newyear …)로 들어오면 그 화면을 바로 엽니다
+       · #claim?agent=kim 같은 전용 링크는 담당 설계사를 고정해 열립니다 */
+    const startRoute = parseHashRoute();
+    const startView = startRoute.view;
+    if (startView === 'claim') {
+      state.claimAgentParam = startRoute.agent || '';
+      applyClaimAgentFromHash(startRoute);
+    }
     if (VIEWS[startView] && startView !== 'home') showView(startView, { hash: false, scroll: false });
     else showView('home', { hash: false, scroll: false });
     /* 주소의 해시(#claim · #claimdocs …)가 바뀌면 해당 화면으로 (뒤로가기·직접 링크 대응) */
     window.addEventListener('hashchange', () => {
-      const key = (location.hash || '').replace(/^#/, '');
+      const h = parseHashRoute();
+      const key = h.view;
+      if (key === 'claim') {
+        state.claimAgentParam = h.agent || '';
+        applyClaimAgentFromHash(h);
+      }
       if (key && VIEWS[key] && key !== 'home') { if (state.view !== key) showView(key, { hash: false, scroll: false }); }
       else if (!key && state.view !== 'home') showView('home', { hash: false, scroll: false });
     });

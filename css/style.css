@@ -1694,3 +1694,13 @@ body[data-view="board"] .board{padding-top:26px;}
 @media (max-width:760px) and (prefers-reduced-motion:reduce){
   #mainNav.open .nav-all{animation:none;}
 }
+
+/* ----------------------------------------------------------------------
+   2026-12-29: 상담 설계사 4인 카드 그리드 (PC 4열 · 태블릿 2×2 · 모바일 가로 스와이프 유지)
+   ---------------------------------------------------------------------- */
+@media (min-width:861px){
+  #staffCards.cards{grid-template-columns:repeat(4,minmax(0,1fr));}
+}
+@media (min-width:761px) and (max-width:860px){
+  #staffCards.cards{grid-template-columns:repeat(2,minmax(0,1fr));}
+}

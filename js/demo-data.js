@@ -16,16 +16,17 @@ window.DEMO_DATA = {
     hours: '평일 09:30 – 18:00',
     saturday: '예약 상담만 운영',
     note_title: '12월 지점 상담 시간',
-    note_body: '평일 09:30 – 18:00 · 토요일 예약 상담\n5인 모두 오픈채팅 상시 접수',
+    note_body: '평일 09:30 – 18:00 · 토요일 예약 상담\n4인 모두 오픈채팅 상시 접수',
     consults_count: '1,240',
     reply_minutes: '12',
     notice: ''
   },
 
-  /* ---------- 계정 6개 (관리자 1 + 지사장 1 + 설계사 4) ----------
+  /* ---------- 계정 5개 (관리자 1 + 지사장 1 + 설계사 3) ----------
      · admin            : 사이트 최고 관리자(사용자 본인) · 배너 미노출
-     · branch_manager   : 지사장 · 배너 노출(골드 카드)
-     · agent            : 설계사 4명 · 배너 노출
+     · branch_manager   : 지사장 임ㅇㅇ · 배너 노출(골드 카드)
+     · agent            : 설계사 3명 (김ㅇㅇ · 양ㅇㅇ · 홍ㅇㅇ) · 배너 노출
+     · 2026-12-29: 박OO(박라영) 팀장은 상담·간편청구 담당에서 제외했습니다.
      show_in_banner=false 이면 고객 화면의 '상담 설계사' 카드에 나오지 않습니다. */
   staff: [
     {
@@ -40,8 +41,8 @@ window.DEMO_DATA = {
       sort_order: 0
     },
     {
-      id: 'staff-kim',
-      name: '김대표',
+      id: 'staff-lim',
+      name: '임ㅇㅇ',
       role: 'branch_manager',
       title: '지사장 · 지점 총괄',
       specialty: '보상 분쟁 조정, 지점 운영·준법 총괄',
@@ -51,10 +52,10 @@ window.DEMO_DATA = {
       sort_order: 1
     },
     {
-      id: 'staff-lee',
-      name: '이OO',
+      id: 'staff-kim',
+      name: '김ㅇㅇ',
       role: 'agent',
-      title: '팀장 · 12년차',
+      title: '팀장',
       specialty: '실손·진단비 청구 서류, 반려 사유 점검',
       phone: '010-0000-0000',
       open_chat_url: 'https://open.kakao.com/o/0000000',
@@ -62,37 +63,26 @@ window.DEMO_DATA = {
       sort_order: 2
     },
     {
-      id: 'staff-park',
-      name: '박OO',
+      id: 'staff-yang',
+      name: '양ㅇㅇ',
       role: 'agent',
-      title: '팀장 · 9년차',
-      specialty: '자동차·운전자 보상, 과실비율 협의',
+      title: '팀장',
+      specialty: '약관 해석, 4·5세대 실손 전환 상담',
       phone: '010-0000-0000',
       open_chat_url: 'https://open.kakao.com/o/0000000',
       show_in_banner: true,
       sort_order: 3
     },
     {
-      id: 'staff-choi',
-      name: '최OO',
+      id: 'staff-hong',
+      name: '홍ㅇㅇ',
       role: 'agent',
-      title: '팀장 · 7년차',
-      specialty: '약관 해석, 4세대 실손 전환 상담',
+      title: '팀장',
+      specialty: '자동차·운전자 보상, 후유장해·수술분류 판단',
       phone: '010-0000-0000',
       open_chat_url: 'https://open.kakao.com/o/0000000',
       show_in_banner: true,
       sort_order: 4
-    },
-    {
-      id: 'staff-jung',
-      name: '정OO',
-      role: 'agent',
-      title: '팀장 · 6년차',
-      specialty: '후유장해·수술분류 판단, 서류 검토',
-      phone: '010-0000-0000',
-      open_chat_url: 'https://open.kakao.com/o/0000000',
-      show_in_banner: true,
-      sort_order: 5
     }
   ],
 
@@ -157,7 +147,7 @@ window.DEMO_DATA = {
         '',
         '문의: 지사장 (원문 출처: 2026년 12월 GA 소식지 손해 12개사·생명 16개사 원본, 12-15 정리본)'
       ].join('\n'),
-      author_id: 'staff-kim',
+      author_id: 'staff-lim',
       is_private: true,
       image_url: '',
       youtube_url: '',
@@ -177,9 +167,9 @@ window.DEMO_DATA = {
         '2) 진료비 세부내역서 — 수술료·재료비·검사비가 항목별로 나뉘어 있어야 비급여 항목을 구분할 수 있습니다. 병원에서 "총액"만 찍힌 영수증만 받으면 다시 떼야 합니다.',
         '3) 영수증 — 카드 전표가 아니라 병원에서 발급한 정식 영수증이어야 합니다. 도수치료는 회차별로 날짜가 보이게 끊어 주셔야 횟수 확인이 됩니다.',
         '제출 전에 사본을 한 장 떠 두세요. 반려되면 같은 서류를 다시 떼는 데 시간이 더 걸립니다.',
-        '※ 실제 청구 결과는 가입한 계약의 약관과 사고 내용에 따라 달라집니다. 판단이 어려우면 이OO 팀장에게 서류 사진을 먼저 보내 주세요.'
+        '※ 실제 청구 결과는 가입한 계약의 약관과 사고 내용에 따라 달라집니다. 판단이 어려우면 김ㅇㅇ 팀장에게 서류 사진을 먼저 보내 주세요.'
       ].join('\n'),
-      author_id: 'staff-kim',
+      author_id: 'staff-lim',
       is_private: false,
       image_url: '',
       youtube_url: '',
@@ -201,7 +191,7 @@ window.DEMO_DATA = {
         '정리한 비교표는 아래 첨부 자료에 올려 두었습니다. 필요하시면 출력해서 상담 때 같이 보세요.',
         '※ 개정 내용은 보험사별로 적용 시점이 다를 수 있습니다. 계약별 최신 약관을 기준으로 확인하세요.'
       ].join('\n'),
-      author_id: 'staff-lee',
+      author_id: 'staff-kim',
       is_private: false,
       image_url: '',
       youtube_url: '',
@@ -223,7 +213,7 @@ window.DEMO_DATA = {
         '4) 결과 — 처음 8:2에서 6:4로 조정됐습니다. 다투는 데 걸린 시간은 약 열흘, 서류는 사진 12장과 영상 2개가 전부였습니다.',
         '사고가 나면 그날 안에 영상을 백업해 두세요. 차량을 수리하면 블랙박스가 초기화되는 경우가 있습니다.'
       ].join('\n'),
-      author_id: 'staff-park',
+      author_id: 'staff-hong',
       is_private: false,
       image_url: '',
       youtube_url: '',
@@ -245,7 +235,7 @@ window.DEMO_DATA = {
         '전환을 고민하신다면 먼저 지금 계약의 재가입일과 최근 3년 수령액을 확인해 보세요. 이 두 숫자만 있으면 대략적인 보험료 변화를 가늠할 수 있습니다.',
         '※ 보험사별 세부 기준이 다르고, 제도 개편으로 내용이 바뀔 수 있습니다. 최종 판단은 약관과 보험사 안내를 기준으로 하세요.'
       ].join('\n'),
-      author_id: 'staff-choi',
+      author_id: 'staff-yang',
       is_private: false,
       image_url: '',
       youtube_url: '',
@@ -265,9 +255,9 @@ window.DEMO_DATA = {
         '2) 장해진단서는 치료가 끝난 뒤(증상 고정 후) 발급받아야 인정됩니다. 너무 일찍 떼면 "증상 고정 전"으로 반려될 수 있습니다.',
         '3) 진단서에 장해 부위·정도(예: 한 팔의 3대 관절 중 1개 관절 기능 상실)가 약관 문구와 같은 표현으로 적혀 있는지 확인합니다.',
         '4) 추가로 요청받는 서류는 대개 영상자료(MRI·CT)와 경과기록지입니다. 촬영일이 사고일과 맞지 않으면 사고와의 인과관계를 따로 소명해야 합니다.',
-        '서류를 준비하기 전에 정OO 팀장에게 진단서 초안을 먼저 보여 주시면, 표현이 약관과 어긋나는 부분을 미리 잡아 드립니다.'
+        '서류를 준비하기 전에 홍ㅇㅇ 팀장에게 진단서 초안을 먼저 보여 주시면, 표현이 약관과 어긋나는 부분을 미리 잡아 드립니다.'
       ].join('\n'),
-      author_id: 'staff-jung',
+      author_id: 'staff-hong',
       is_private: false,
       image_url: '',
       youtube_url: '',
@@ -287,9 +277,9 @@ window.DEMO_DATA = {
         '· 토요일은 예약 상담만 운영합니다. 방문 전에 오픈채팅이나 문자로 시간을 먼저 잡아 주세요.',
         '· 연말에는 상담이 몰립니다. 가능하면 평일 오전 시간대를 권해 드립니다.',
         '방문하실 때는 가입 증권 사본(또는 보험사 앱 화면)과 최근 진료 내역이 있으면 상담이 훨씬 빠릅니다. 없어도 상담은 가능합니다.',
-        '상담은 5인 중 원하시는 설계사를 지정해 예약하실 수 있습니다. 위 카드에서 [오픈채팅]을 눌러 바로 말씀 주세요.'
+        '상담은 4인 중 원하시는 설계사를 지정해 예약하실 수 있습니다. 위 카드에서 [오픈채팅]을 눌러 바로 말씀 주세요.'
       ].join('\n'),
-      author_id: 'staff-kim',
+      author_id: 'staff-lim',
       is_private: false,
       image_url: '',
       youtube_url: '',
@@ -311,7 +301,7 @@ window.DEMO_DATA = {
         '4) 표가 없으면 본문에 "계약일부터 3년간" 같은 문장으로 서술되어 있을 수 있습니다. 검색 기능으로 "3년"을 먼저 찾아보세요.',
         '감액은 지급률이 아니라 지급액에 적용되는 비율입니다. 같은 수술이라도 계약 1년 차와 4년 차에 받는 금액이 달라지는 이유입니다.'
       ].join('\n'),
-      author_id: 'staff-choi',
+      author_id: 'staff-yang',
       is_private: false,
       image_url: '',
       youtube_url: '',
@@ -336,9 +326,9 @@ window.DEMO_DATA = {
         '· F상품: 3년 분급, 1차년도 68% — 12/31 마감',
         '정리하면 1차년도 현금흐름만 보면 C가 가장 좋지만, 실적 마감일이 6일 빠르다는 점을 감안해야 합니다. D는 마감일이 확정되지 않아 고객 안내에는 쓰지 않는 것이 안전합니다.',
         '이 표는 조회용으로만 쓰고, 고객에게 화면 캡처로 전달하지 마세요. 준법 이슈가 될 수 있습니다.',
-        '문의: 김대표 지사장'
+        '문의: 임ㅇㅇ 지사장'
       ].join('\n'),
-      author_id: 'staff-kim',
+      author_id: 'staff-lim',
       is_private: true,
       image_url: '',
       youtube_url: '',
@@ -360,9 +350,9 @@ window.DEMO_DATA = {
         '· 비급여 항목은 세부내역서에 형광펜처럼 표시해서 낼 것',
         '· 반려 사유를 받으면 그 문구를 그대로 인용해서 재청구할 것',
         '자료(강의 PPT)는 아래 드라이브 링크에 있습니다. 외부 공유는 금지입니다.',
-        '신규 입사자분들은 이 영상 먼저 한 번 보시고, 궁금한 건 이OO 팀장에게 물어보세요.'
+        '신규 입사자분들은 이 영상 먼저 한 번 보시고, 궁금한 건 김ㅇㅇ 팀장에게 물어보세요.'
       ].join('\n'),
-      author_id: 'staff-lee',
+      author_id: 'staff-kim',
       is_private: true,
       image_url: '',
       youtube_url: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
@@ -414,7 +404,7 @@ window.DEMO_DATA = {
       created_at: '2026-12-19T14:22:00+09:00',
       updated_at: '2026-12-19T15:01:00+09:00',
       handled_at: '2026-12-19T15:01:00+09:00',
-      handled_by: 'staff-kim'
+      handled_by: 'staff-lim'
     }
   ]
 };
