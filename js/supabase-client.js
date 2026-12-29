@@ -365,6 +365,46 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
       this._emitAuth();
     },
 
+    /* 비밀번호 변경 — 로그인된 본인 세션으로 Supabase Auth에 바로 반영합니다.
+       (auth.updateUser({ password })는 세션만 있으면 되므로 추가 SQL·RLS 없이 동작)
+       · 데모 모드: 실제 저장 없이 변경 흐름만 시연합니다. */
+    async updatePassword(newPassword) {
+      const pw = String(newPassword == null ? '' : newPassword);
+      if (pw.length < 6) throw new Error('새 비밀번호는 6자 이상이어야 합니다.');
+      if (this.mode === 'demo') {
+        if (!this.session) throw new Error('로그인 후 이용해 주세요.');
+        return { demo: true };
+      }
+      if (!this.client || !this.session) throw new Error('로그인 정보가 없습니다. 다시 로그인한 뒤 시도해 주세요.');
+      let res;
+      try {
+        res = await this.client.auth.updateUser({ password: pw });
+      } catch (e) {
+        const ne = new Error('비밀번호를 변경하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+        ne.cause = e;
+        throw ne;
+      }
+      const error = res && res.error;
+      if (error) {
+        const raw = String((error.message || '') + ' ' + (error.error_description || '')).toLowerCase();
+        const status = Number(error.status || error.statusCode || 0);
+        let msg = '비밀번호를 변경하지 못했습니다. 잠시 후 다시 시도해 주세요.';
+        if (raw.indexOf('should be different') >= 0 || raw.indexOf('same password') >= 0 || raw.indexOf('different from the old') >= 0) {
+          msg = '이전 비밀번호와 다른 새 비밀번호를 입력해 주세요.';
+        } else if (raw.indexOf('at least') >= 0 || raw.indexOf('weak') >= 0 || (raw.indexOf('password') >= 0 && raw.indexOf('short') >= 0)) {
+          msg = '새 비밀번호는 6자 이상이어야 합니다.';
+        } else if ((raw.indexOf('session') >= 0 && (raw.indexOf('missing') >= 0 || raw.indexOf('expired') >= 0 || raw.indexOf('invalid') >= 0)) || raw.indexOf('not authenticated') >= 0 || status === 401) {
+          msg = '로그인이 만료되었습니다. 다시 로그인한 뒤 시도해 주세요.';
+        } else if (raw.indexOf('for security purposes') >= 0 || raw.indexOf('rate limit') >= 0 || status === 429) {
+          msg = '보안을 위해 잠시 후 다시 시도해 주세요.';
+        }
+        const ne = new Error(msg);
+        ne.cause = error;
+        throw ne;
+      }
+      return (res && res.data) || {};
+    },
+
     /* 저장된 Supabase 세션의 access_token 읽기 (로그아웃 직전 서버 폐기 요청용) */
     _readAccessToken() {
       try {

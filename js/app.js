@@ -407,6 +407,7 @@
           <span class="hd-brk" aria-hidden="true"></span>
           <button class="btn-write" id="writeBtn" type="button">${I.plus}글쓰기</button>
           ${DB.isManager() ? `<button class="btn-ghost" id="settingsBtn" type="button">설정</button>` : ''}
+          <button class="btn-ghost" id="pwBtn" type="button" title="내 로그인 비밀번호 변경" aria-label="비밀번호 변경">비번 변경</button>
           <button class="btn-ghost" id="logoutBtn" type="button">로그아웃</button>
         </div>
         <span class="hd-cap">${esc(DB.roleLabel(role))} 계정으로 로그인됨 · 🔒 대외비 · 간편 문의·접수함 확인 가능</span>`;
@@ -450,9 +451,9 @@
     renderAll();
   }
 
-  /* 간편청구(#claim) 화면의 1안/2안 분기.
-     · 비로그인(고객): 1안(PDF 전달형)만 — 1·2안 전환 탭과 2안 UI는 숨김
-     · 직원 로그인(지사장·설계사·관리자): 1안 · PDF 전달 / 2안 · 직원 전용 팩스(시연/준비중) 탭을 함께 노출 */
+  /* 간편청구(#claim) 화면의 고객/직원 분기.
+     · 비로그인(고객): PDF 저장(무료)만 — 전환 탭과 자동 팩스(준비중) UI는 숨김
+     · 직원 로그인(지사장·설계사·관리자): 📄 청구서 작성 · PDF / 📠 자동 팩스 (준비중) / 📥 접수된 청구함 탭을 함께 노출 */
   function syncClaimStaff() {
     /* 앱 상태의 로그인 세션 기준 — 로그아웃 직후(DB.signOut 완료 전)에 헤더를 다시 그릴 때
        접수함에 직원 화면이 잠깐 남아 불필요한 조회가 나가지 않게 합니다 */
@@ -585,6 +586,7 @@
       if (e.target.closest('#loginBtn')) openLogin();
       else if (e.target.closest('#writeBtn')) openWrite();
       else if (e.target.closest('#settingsBtn')) openSettings();
+      else if (e.target.closest('#pwBtn')) openChangePassword();
       else if (e.target.closest('#logoutBtn')) doLogout();
       else if (e.target.closest('#inboxBtn')) showView('inquiry');
       else if (e.target.closest('#claimInboxBtn')) openClaimInbox();
@@ -2570,6 +2572,56 @@
           }
         };
         foot.querySelector('#loginGo').addEventListener('click', go);
+        body.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+      }
+    });
+  }
+
+  /* =================================================================
+     비밀번호 변경 (로그인한 직원 본인 계정)
+     ================================================================= */
+  function openChangePassword() {
+    if (!DB.isStaff()) { openLogin(); return; }
+    const demo = DB.mode === 'demo';
+    openModal({
+      size: 'narrow',
+      title: '비밀번호 변경',
+      sub: '새 비밀번호를 입력해 주세요 · 6자 이상',
+      html: `
+        ${demo
+          ? '<div class="login-note"><b>지금은 데모 모드입니다.</b> 실제 비밀번호는 바뀌지 않고, 입력 검증과 변경 화면만 연습합니다.</div>'
+          : '<div class="login-note">본인 계정의 로그인 비밀번호를 바꿉니다. 변경하면 <b>다음 로그인부터</b> 새 비밀번호를 사용합니다.</div>'}
+        <form id="pwForm">
+          <div class="field"><label for="np-pw">새 비밀번호</label><input class="inp" id="np-pw" type="password" autocomplete="new-password" placeholder="6자 이상"></div>
+          <div class="field"><label for="np-pw2">새 비밀번호 확인</label><input class="inp" id="np-pw2" type="password" autocomplete="new-password" placeholder="한 번 더 입력"></div>
+          <div class="err" id="pwErr" role="alert"></div>
+        </form>`,
+      foot: `<button class="btn btn-line" type="button" data-close="1">취소</button>
+             <button class="btn btn-primary" type="button" id="pwGo">변경하기</button>`,
+      mount: (body, foot) => {
+        const go = async () => {
+          const a = body.querySelector('#np-pw').value;
+          const b = body.querySelector('#np-pw2').value;
+          const err = body.querySelector('#pwErr');
+          const showErr = (m) => { err.textContent = m; err.classList.add('on'); };
+          err.classList.remove('on');
+          if (!a || !b) { showErr('새 비밀번호를 두 칸 모두 입력해 주세요.'); return; }
+          if (a.length < 6) { showErr('새 비밀번호는 6자 이상이어야 합니다.'); return; }
+          if (a !== b) { showErr('새 비밀번호와 확인이 서로 일치하지 않습니다.'); return; }
+          const btn = foot.querySelector('#pwGo');
+          btn.disabled = true; btn.textContent = '변경 중…';
+          try {
+            await DB.updatePassword(a);
+            closeAllModals();
+            toast(demo
+              ? '비밀번호를 변경했습니다. 다음 로그인부터 새 비밀번호를 사용해 주세요. (데모 모드 시연 — 실제 비밀번호는 바뀌지 않습니다.)'
+              : '비밀번호를 변경했습니다. 다음 로그인부터 새 비밀번호를 사용해 주세요.', 'ok');
+          } catch (e2) {
+            showErr((e2 && e2.message) || '비밀번호를 변경하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+            btn.disabled = false; btn.textContent = '변경하기';
+          }
+        };
+        foot.querySelector('#pwGo').addEventListener('click', go);
         body.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
       }
     });
