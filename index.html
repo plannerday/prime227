@@ -741,7 +741,7 @@
     </div>
   </section>
 
-  <!-- ============================ 간편 보험금 청구 (1안 · 2안) ============================ -->
+  <!-- ============================ 간편 보험금 청구 (PDF 저장 · 자동 팩스) ============================ -->
   <!-- CLAIM_SECTION_START -->
   <section class="sec claim" id="claim" hidden aria-labelledby="claimTitle" data-staff="0">
     <div class="claim-head">
@@ -754,7 +754,7 @@
         </div>
       </div>
       <div class="claim-head-r">
-        <span class="claim-staff-badge claim-staff-only" hidden>직원 로그인됨 · 1안·2안 사용 가능</span>
+        <span class="claim-staff-badge claim-staff-only" hidden>직원 로그인됨 · 전체 기능 사용 가능</span>
         <button type="button" class="claim-copy" id="claimLinkCopy">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>
           <span id="claimLinkCopyLabel">고객용 간편청구 링크 복사</span>
@@ -772,16 +772,16 @@
 <div class="page">
 <div class="banner" role="note">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="#7A5F2C" stroke-width="2"/><path d="M12 7.5v5.5" stroke="#7A5F2C" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="16.4" r="1.3" fill="#7A5F2C"/></svg>
-    <span>체험용 간편청구 시안 · 입력한 정보는 [지사 담당 설계사에게 접수하기]를 누르기 전까지 이 화면 안에서만 쓰이며, 접수하기를 누른 경우에만 담당 설계사가 확인하도록 비공개 보관함에 전송·보관됩니다. 실제 팩스 발송은 되지 않습니다.</span>
+    <span>입력한 정보는 [지사 담당 설계사에게 접수하기]를 누르기 전까지 이 화면 안에서만 쓰이며, 접수하기를 누른 경우에만 담당 설계사가 확인하도록 비공개 보관함에 전송·보관됩니다.</span>
   </div>
 
     <div class="tabs claim-tabs claim-tabs-3 claim-staff-only" id="claimTabs" role="tablist" aria-label="청구 방식 선택" hidden>
     <button type="button" class="tab" role="tab" id="tab1" data-mode="1" aria-selected="true" aria-controls="step4">
-      <span class="t">1안 · PDF 전달</span>
+      <span class="t">📄 청구서 작성 · PDF</span>
       <span class="s">내 폰 저장·공유 무료 · 접수는 선택</span>
     </button>
     <button type="button" class="tab" role="tab" id="tab2" data-mode="2" aria-selected="false" aria-controls="step4">
-      <span class="t">2안 · 직원 전용 팩스(시연/준비중)</span>
+      <span class="t">📠 자동 팩스 (준비중)</span>
       <span class="s">팩스 API 연동 전 시연 모드 · 1장당 약 50원</span>
     </button>
     <button type="button" class="tab" role="tab" id="tabInbox" data-mode="inbox" aria-selected="false" aria-controls="claimInbox">
@@ -789,8 +789,8 @@
       <span class="s">직원 전용 · 담당 설계사별 접수 확인</span>
     </button>
   </div>
-  <p class="claim-staff-bar claim-staff-only" id="claimStaffBar" hidden>직원 전용 · 팩스 API 연동 전 시연 모드 — 2안은 실제 유료 API를 연결하기 전까지 버튼을 눌러도 실제 팩스가 전송되지 않습니다.</p>
-  <p class="mode-note" id="modeNote">1안은 고객 폰 안에서만 청구서를 조립해 PDF·이미지로 저장하거나 카카오톡·공유 시트로 설계사에게 바로 전달한 뒤 PC팩스로 0원 발송하는 방식입니다.</p>
+  <p class="claim-staff-bar claim-staff-only" id="claimStaffBar" hidden>직원 전용 · 자동 팩스 (준비중) — 팩스 API 연동 전 시연 모드로, 실제 유료 API를 연결하기 전까지 버튼을 눌러도 실제 팩스가 전송되지 않습니다.</p>
+  <p class="mode-note" id="modeNote">고객 휴대폰에서 공식 청구서를 작성해 보험사별 PDF로 저장하거나 카카오톡으로 전달할 수 있습니다. 4단계에서 [지사 담당 설계사에게 바로 접수하기]를 누르면 담당 설계사가 바로 확인합니다.</p>
 
   <!-- 직원 전용 · 접수된 청구함 (JS 렌더) -->
   <div class="claim-inbox" id="claimInbox" hidden></div>
@@ -1049,9 +1049,9 @@
   <!-- 4단계 -->
   <section id="step4" hidden>
 
-    <!-- 1안 -->
+    <!-- PDF 저장(무료) -->
     <div class="card" id="finalA" aria-labelledby="hA-title">
-      <p class="eyebrow">4단계 · 1안 0원 PDF 전달형</p>
+      <p class="eyebrow">4단계 · 공식 청구서 PDF 완성</p>
       <h2 class="sec-title" id="hA-title">청구서 합본을 폰에서 완성했습니다</h2>
 
       <div class="final-head">
@@ -1140,11 +1140,11 @@
       </div>
     </div>
 
-    <!-- 2안 -->
+    <!-- 자동 팩스(준비중) -->
     <div class="card" id="finalB" hidden aria-labelledby="hB-title">
-      <p class="eyebrow">4단계 · 2안 원클릭 자동 팩스</p>
+      <p class="eyebrow">4단계 · 자동 팩스 (준비중)</p>
       <h2 class="sec-title" id="hB-title">보험사 팩스로 바로 보내기</h2>
-      <p class="claim-staff-bar" style="margin:0 0 10px">직원 전용 · 팩스 API 연동 전 시연 모드 — 버튼을 눌러도 실제 팩스는 전송되지 않습니다.</p>
+      <p class="claim-staff-bar" style="margin:0 0 10px">직원 전용 · 자동 팩스 (준비중) — 팩스 API 연동 전 시연 모드로, 버튼을 눌러도 실제 팩스는 전송되지 않습니다.</p>
 
       <div class="sender-box">
         <div>
@@ -1172,7 +1172,7 @@
           <b>전송 목적</b> 선택한 보험사에 보험금 청구 팩스 발송<br>
           <b>전송 항목</b> 성명, 주민등록번호, 연락처, 환급 계좌번호, 사고 정보, 자필 서명, 첨부한 진료 서류<br>
           <b>전송 받는 곳</b> 인터넷 팩스 중계 업체(예: 팝빌·바로빌)와 선택한 보험사<br>
-          <b>보유 기간</b> 팩스 전송 완료 즉시 파기 (시연용 시안에서는 아무것도 저장하지 않음)<br>
+          <b>보유 기간</b> 팩스 전송 완료 즉시 파기 (준비중 시연 화면에서는 아무것도 저장하지 않음)<br>
           <span style="color:#5b687c">※ 실제 서비스에서는 암호화 전송, 접근 권한 관리, 개인정보 처리방침 고지가 함께 필요합니다.</span>
         </div>
       </details>
@@ -1192,14 +1192,14 @@
 
   <!-- 비교표 -->
   <section class="compare claim-staff-only" id="claimCompare" hidden aria-labelledby="cmpTitle">
-    <h2 id="cmpTitle">1안 vs 2안 한눈에 비교</h2>
+    <h2 id="cmpTitle">PDF 저장(무료) vs 자동 팩스(준비중) 비교</h2>
     <div class="table-wrap">
       <table class="cmp">
         <thead>
           <tr>
             <th scope="col">구분</th>
-            <th scope="col">1안 · 0원 PDF 전달형</th>
-            <th scope="col">2안 · 원클릭 자동 팩스</th>
+            <th scope="col">PDF 저장(무료)</th>
+            <th scope="col">자동 팩스(준비중)</th>
           </tr>
         </thead>
         <tbody>
@@ -1229,9 +1229,9 @@
   </section>
 
   <footer class="foot">
-    <p>이 페이지는 체험용 시안입니다. 입력한 정보는 [지사 담당 설계사에게 접수하기]를 누르기 전까지 브라우저 화면 안에서만 쓰이며, 접수하기를 누른 경우에만 담당 설계사가 확인하도록 비공개 보관함에 전송·보관됩니다.</p>
+    <p>입력한 정보는 [지사 담당 설계사에게 접수하기]를 누르기 전까지 브라우저 화면 안에서만 쓰이며, 접수하기를 누른 경우에만 담당 설계사가 확인하도록 비공개 보관함에 전송·보관됩니다.</p>
     <p>표시된 보험사 팩스번호는 2026년 12월 공개 안내 기준입니다. 실제 발송 전 각 보험사 고객센터에서 최신 번호와 접수 금액 한도를 확인해 주세요.</p>
-    <p class="claim-staff-only" hidden>2안을 실제로 운영할 때는 인터넷 팩스 사업자(팝빌·바로빌 등) 연동, 사무실 팩스번호 발신번호 등록, 개인정보 수집·이용 및 제3자 제공 동의, 암호화·접근 통제가 필요합니다. 2안 예상 발송비는 인터넷 팩스가 페이지(장) 수로 과금되는 기준(1장당 약 50원)으로 계산한 값이며, 실제 요금은 팩스 사업자·요금제와 장수에 따라 달라집니다.</p>
+    <p class="claim-staff-only" hidden>자동 팩스(준비중)를 실제로 운영할 때는 인터넷 팩스 사업자(팝빌·바로빌 등) 연동, 사무실 팩스번호 발신번호 등록, 개인정보 수집·이용 및 제3자 제공 동의, 암호화·접근 통제가 필요합니다. 자동 팩스 예상 발송비는 인터넷 팩스가 페이지(장) 수로 과금되는 기준(1장당 약 50원)으로 계산한 값이며, 실제 요금은 팩스 사업자·요금제와 장수에 따라 달라집니다.</p>
   </footer>
 
 </div>
@@ -1296,7 +1296,7 @@
 <script src="vendor/pdf.min.js"></script>
 <script src="js/claim-forms-data.js?v=20261229a"></script>
 <script src="js/claim-pdf.js?v=20261229a"></script>
-<script src="js/claim-app.js?v=20261229j"></script>
+<script src="js/claim-app.js?v=20261229k"></script>
 <script src="js/app.js?v=20261229g"></script>
 </body>
 </html>
