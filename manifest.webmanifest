@@ -1,0 +1,27 @@
+{
+  "name": "프라임에셋 임현주지사",
+  "short_name": "임현주지사",
+  "description": "프라임에셋 임현주지사 — 보상·청구 사례와 보험 정보를 지점 설계사가 직접 정리하는 보험 정보 커뮤니티",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "/prime227/",
+  "scope": "/prime227/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B2035",
+  "theme_color": "#0B2035",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
