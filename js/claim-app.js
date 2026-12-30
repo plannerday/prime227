@@ -49,7 +49,7 @@
     submitting: false,
     submittedSig: '',
     submittedItem: null,
-    ci: { items: [], loaded: false, loading: false, error: '', errorKind: '', scope: 'all', status: 'all', confirmId: null, busyId: '',
+    ci: { items: [], loaded: false, loading: false, error: '', errorKind: '', status: 'all', confirmId: null, busyId: '',
           query: '', expandedId: null,
           faxId: null, faxBusy: false, faxPages: {}, faxResult: {} },
     step: 1,
@@ -2936,25 +2936,14 @@
     ciInsurerList(x).forEach(function(n){ parts.push(n); });
     return ciNorm(parts.join(' '));
   }
-  /* 현재 담당 범위·상태 필터·검색어를 모두 적용한 목록 계산 */
+  /* 처리 상태 필터·검색어를 적용한 목록 계산 — 담당 범위 구분 없이 전체 기준 */
   function ciView(){
     var items = state.ci.items || [];
-    var scope = state.ci.scope || 'all';
     var statusF = state.ci.status || 'all';
     var isAdm = state.isAdmin, myKey = state.myKey;
-    var mineUnavailable = scope === 'mine' && !isAdm && !myKey;
-    function inScope(x){
-      if(scope !== 'mine') return true;
-      if(isAdm) return !x.agent_key;
-      return !!myKey && x.agent_key === myKey;
-    }
-    var mineCount = isAdm
-      ? items.filter(function(x){ return !x.agent_key; }).length
-      : (myKey ? items.filter(function(x){ return x.agent_key === myKey; }).length : 0);
-    var scoped = mineUnavailable ? [] : items.filter(inScope);
-    var pend = scoped.filter(function(x){ return x.status !== '완료'; }).length;
-    var doneN = scoped.filter(function(x){ return x.status === '완료'; }).length;
-    var list = scoped.filter(function(x){
+    var pend = items.filter(function(x){ return x.status !== '완료'; }).length;
+    var doneN = items.filter(function(x){ return x.status === '완료'; }).length;
+    var list = items.filter(function(x){
       if(statusF === '대기') return x.status !== '완료';
       if(statusF === '완료') return x.status === '완료';
       return true;
@@ -2967,8 +2956,7 @@
           return tokens.every(function(t){ return hay.indexOf(t) >= 0; });
         })
       : list;
-    return { items: items, scope: scope, statusF: statusF, isAdm: isAdm, myKey: myKey,
-             mineUnavailable: mineUnavailable, mineCount: mineCount, scoped: scoped,
+    return { items: items, statusF: statusF, isAdm: isAdm, myKey: myKey,
              pend: pend, doneN: doneN, list: list, results: results, q: q, tokens: tokens };
   }
 
@@ -3071,9 +3059,6 @@
     if(!state.ci.loaded || state.ci.loading){
       return '<div class="ci-empty">접수된 청구서를 불러오는 중…</div>';
     }
-    if(d.mineUnavailable){
-      return '<div class="ci-empty"><b>담당 설계사로 지정되지 않은 계정입니다</b>전체 보기에서 접수된 청구서를 확인해 주세요.</div>';
-    }
     if(d.results.length === 0){
       if(d.items.length === 0){
         return '<div class="ci-empty"><b>아직 접수된 청구서가 없습니다</b>고객이 간편청구 4단계의 [지사 담당 설계사에게 바로 접수하기]로 보내면 여기에 표시됩니다.</div>';
@@ -3081,7 +3066,7 @@
       if(d.tokens.length){
         return '<div class="ci-empty"><b>‘' + esc(d.q) + '’ 검색 결과가 없습니다</b>다른 검색어로 찾아보거나 위의 × 버튼으로 검색어를 지워 보세요.</div>';
       }
-      return '<div class="ci-empty"><b>조건에 맞는 접수된 청구서가 없습니다</b>위의 담당 범위·처리 상태 필터를 바꿔 보세요.</div>';
+      return '<div class="ci-empty"><b>조건에 맞는 접수된 청구서가 없습니다</b>위의 처리 상태 필터를 바꿔 보세요.</div>';
     }
     return '<div class="ci-list">' + d.results.map(ciCardHtml).join('') + '</div>';
   }
@@ -3121,7 +3106,6 @@
     var fbtn = function(attr, val, label, on){
       return '<button type="button" class="ci-fbtn' + (on ? ' on' : '') + '" ' + attr + '="' + esc(val) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + esc(label) + '</button>';
     };
-    var mineLabel = d.isAdm ? '지사 공통' : '내 담당';
     var q = String(state.ci.query || '');
 
     box.innerHTML =
@@ -3135,12 +3119,8 @@
         '<button type="button" class="ci-search-clear" id="ciSearchClear" aria-label="검색어 지우기" title="검색어 지우기"' + (q ? '' : ' hidden') + '>×</button>' +
       '</div>' +
       '<div class="ci-filters">' +
-        '<div class="ci-fgroup" role="group" aria-label="담당 범위">' +
-          fbtn('data-ci-scope', 'all', '전체 ' + d.items.length, d.scope === 'all') +
-          fbtn('data-ci-scope', 'mine', mineLabel + ' ' + d.mineCount, d.scope === 'mine') +
-        '</div>' +
         '<div class="ci-fgroup" role="group" aria-label="처리 상태">' +
-          fbtn('data-ci-statusf', 'all', '전체 ' + d.scoped.length, d.statusF === 'all') +
+          fbtn('data-ci-statusf', 'all', '전체 ' + d.items.length, d.statusF === 'all') +
           fbtn('data-ci-statusf', '대기', '대기 ' + d.pend, d.statusF === '대기') +
           fbtn('data-ci-statusf', '완료', '완료 ' + d.doneN, d.statusF === '완료') +
         '</div>' +
@@ -3230,7 +3210,6 @@
       renderClaimInbox();
       return;
     }
-    if((b = t.closest('[data-ci-scope]'))){ state.ci.scope = b.dataset.ciScope === 'mine' ? 'mine' : 'all'; state.ci.confirmId = null; renderClaimInbox(); return; }
     if((b = t.closest('[data-ci-statusf]'))){ state.ci.status = b.dataset.ciStatusf || 'all'; state.ci.confirmId = null; renderClaimInbox(); return; }
     if(t.closest('#ciRefresh') || t.closest('#ciRefreshRetry')){ loadClaimInbox(true); return; }
     if((b = t.closest('[data-ci-pdf]'))){ handleClaimPdf(b.dataset.ciPdf, b.dataset.ciPdfIdx != null ? Number(b.dataset.ciPdfIdx) : null); return; }
@@ -3279,7 +3258,7 @@
       state.ci.error = ''; state.ci.errorKind = '';
       state.ci.confirmId = null; state.ci.busyId = '';
       state.ci.faxId = null; state.ci.faxBusy = false; state.ci.faxPages = {}; state.ci.faxDetail = {}; state.ci.faxResult = {};
-      state.ci.scope = 'all'; state.ci.status = 'all';
+      state.ci.status = 'all';
       state.ci.query = ''; state.ci.expandedId = null;
       var inboxBox = $('claimInbox');
       if(inboxBox) inboxBox.innerHTML = '';
