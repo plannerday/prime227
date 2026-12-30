@@ -27,7 +27,7 @@ create table if not exists public.claim_submissions (
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now(),
   agent_key      text not null default '',            -- lim / kim / yang / hong / ''(지정 없음·지사 공통)
-  agent_name     text not null default '',            -- 화면 표시용 (예: 김ㅇㅇ 팀장)
+  agent_name     text not null default '',            -- 화면 표시용 (예: 김영래 팀장)
   applicant_name text not null default '',            -- 신청인(청구인) 성명
   insurer_names  text not null default '',            -- 선택한 보험사명 (예: 삼성화재, 현대해상)
   claim_type     text not null default '',            -- 청구 유형 (예: 질병 · 아파서 진료)
@@ -41,7 +41,7 @@ create table if not exists public.claim_submissions (
 );
 
 comment on table  public.claim_submissions is '간편 보험금 청구(#claim) 4단계 [지사 담당 설계사에게 바로 접수하기]로 고객이 보낸 접수함. PDF는 비공개 버킷 claim-pdfs에 저장.';
-comment on column public.claim_submissions.agent_key  is '담당 설계사 key — lim(임ㅇㅇ 지사장) / kim(김ㅇㅇ 팀장) / yang(양ㅇㅇ 팀장) / hong(홍ㅇㅇ 팀장) / 빈 값 = 지정 없음(지사 공통)';
+comment on column public.claim_submissions.agent_key  is '담당 설계사 key — lim(임현주 지사장) / kim(김영래 팀장) / yang(양선호 팀장) / hong(홍이제 팀장) / 빈 값 = 지정 없음(지사 공통)';
 comment on column public.claim_submissions.pdf_path   is 'Supabase Storage claim-pdfs 버킷 안의 객체 경로 (submissions/{agent_key|none}/파일명.pdf)';
 comment on column public.claim_submissions.status     is '대기 = 접수 대기 / 완료 = 처리 완료 (직원이 청구함에서 토글)';
 

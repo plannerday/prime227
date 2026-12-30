@@ -29,10 +29,10 @@
 
   /* 간편청구 담당 설계사 4인 (+ 지사 공통/지정 없음) — 박OO 팀장은 담당 목록·전용 링크에서 제외 */
   var AGENT_LIST = [
-    { key:'lim',  name:'임ㅇㅇ', role:'지사장', label:'임ㅇㅇ 지사장', aliases:['임ㅇㅇ', '임현주'] },
-    { key:'kim',  name:'김ㅇㅇ', role:'팀장',   label:'김ㅇㅇ 팀장',   aliases:['김ㅇㅇ', '김영래'] },
-    { key:'yang', name:'양ㅇㅇ', role:'팀장',   label:'양ㅇㅇ 팀장',   aliases:['양ㅇㅇ', '양선호'] },
-    { key:'hong', name:'홍ㅇㅇ', role:'팀장',   label:'홍ㅇㅇ 팀장',   aliases:['홍ㅇㅇ', '홍이제'] }
+    { key:'lim',  name:'임현주', role:'지사장', label:'임현주 지사장', aliases:['임ㅇㅇ', '임현주'] },
+    { key:'kim',  name:'김영래', role:'팀장',   label:'김영래 팀장',   aliases:['김ㅇㅇ', '김영래'] },
+    { key:'yang', name:'양선호', role:'팀장',   label:'양선호 팀장',   aliases:['양ㅇㅇ', '양선호'] },
+    { key:'hong', name:'홍이제', role:'팀장',   label:'홍이제 팀장',   aliases:['홍ㅇㅇ', '홍이제'] }
   ];
   var CLAIM_BASE_URL = 'https://plannerday.github.io/prime227/#claim';
 
