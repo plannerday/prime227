@@ -10,7 +10,7 @@
 <meta property="og:description" content="지점 설계사 4인이 직접 쓰는 보상·청구 정보. 작성자 배지에서 바로 상담 연결.">
 <meta property="og:type" content="website">
 <link rel="stylesheet" href="css/style.css?v=20261229j">
-<link rel="stylesheet" href="css/claim.css?v=20261229f">
+<link rel="stylesheet" href="css/claim.css?v=20261230a">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B2035'/%3E%3Crect x='1' y='1' width='30' height='30' fill='none' stroke='%23C2A469'/%3E%3Ctext x='16' y='22' font-family='serif' font-size='16' fill='%23C2A469' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
 </head>
 <body>
@@ -1074,8 +1074,9 @@
         </div>
         <p class="pdf-official-desc" id="officialPdfDesc">선택한 보험사마다 그 보험사의 <b>공식 청구서·동의서 PDF</b>를 하나씩 만들어 드립니다. 입력한 인적사항·주민등록번호·은행·계좌·사고일·사고장소·사고 경위·병원명·진단명·청구유형·체크 항목과 자필 서명이 공식 양식의 해당 칸에 찍히고, 3단계에서 첨부한 서류(✨ 선명 보정 ON/OFF 반영)가 뒤 페이지로 합쳐집니다. 미성년자(법정대리인)·계약자·수익자를 입력하면 법정대리인·보험계약자·보험금 수령인·예금주·보험수익자 칸에 해당 성명을 찍고, 보험수익자(서명) 칸에는 보험수익자 자필 서명 패드에 받은 서명을 피보험자 서명과 따로 찍습니다. 지급절차 안내·작성예시 등 청구서가 아닌 뒷장은 넣지 않습니다.</p>
         <ul class="pdf-list" id="officialPdfList"></ul>
-        <div class="actions" style="margin-top:10px">
-          <button type="button" class="btn btn-primary btn-block" id="btnSaveAllPdf">⬇️ 전체 한꺼번에 저장</button>
+        <div class="pdf-save-actions" id="pdfSaveActions">
+          <button type="button" class="btn btn-ghost btn-block" id="btnSaveAllPdf">⬇️ 회사별 따로 저장</button>
+          <button type="button" class="btn btn-primary btn-block" id="btnSaveMergedPdf">📄 1개 파일로 합쳐서 저장</button>
         </div>
         <p class="step-msg" id="msgPdf" role="status" hidden></p>
         <div class="pdf-preview" id="pdfPreview" hidden>
@@ -1115,7 +1116,7 @@
               <b>전송 항목</b> 성명, 주민등록번호, 연락처, 환급 계좌, 사고·진료 정보, 자필 서명, 첨부서류, 보험사별 공식 청구서 PDF<br>
               <b>보관하는 곳</b> 지사 홈페이지 비공개 보관함(담당 설계사·지사 직원만 로그인 후 열람·다운로드)<br>
               <b>보관 기간</b> 청구 처리 완료 후 지사 담당 직원이 삭제하며, 삭제하면 파일과 접수 기록이 함께 지워집니다.<br>
-              <span style="color:#5b687c">※ 접수하지 않고 위 [보험사별 📄 PDF 저장]·[전체 한꺼번에 저장]·[카톡·공유로 PDF 보내기]만 쓰면 입력한 정보는 서버로 전송되지 않습니다.</span>
+              <span style="color:#5b687c">※ 접수하지 않고 위 [보험사별 PDF 저장]·[회사별 따로 저장]·[1개 파일로 합쳐서 저장]·[카톡·공유로 PDF 보내기]만 쓰면 입력한 정보는 서버로 전송되지 않습니다.</span>
             </div>
           </details>
           <button type="button" class="btn btn-primary btn-block" id="btnSubmitClaim">지사 담당 설계사에게 접수하기</button>
@@ -1132,11 +1133,11 @@
       <div class="guide-box">
         <h3>설계사 PC에서 복합기 PC팩스(Ctrl+P → Fax)로 0원 발송</h3>
         <ol>
-          <li>고객이 [보험사별 📄 PDF 저장]·[전체 한꺼번에 저장]·[카톡·공유로 PDF 보내기]로 보험사별 공식 청구서 PDF를 담당 설계사에게 전달</li>
+          <li>고객이 [보험사별 PDF 저장]·[회사별 따로 저장]·[1개 파일로 합쳐서 저장]·[카톡·공유로 PDF 보내기]로 보험사별 공식 청구서 PDF를 담당 설계사에게 전달</li>
           <li>설계사 PC에서 파일을 열고 <kbd>Ctrl</kbd> + <kbd>P</kbd> 누르기</li>
           <li>프린터 목록에서 <b>복합기 이름 + Fax</b> 선택 → 보험사 팩스번호 입력 → 전송</li>
         </ol>
-        <p class="fine">종이 출력·스캔 없이 사무실 복합기 전화선으로 바로 나가서 발송 비용 0원입니다. <kbd>Ctrl</kbd> + <kbd>P</kbd> 목록에 Fax가 안 보이면 복합기 팩스 드라이버만 한 번 설치하면 됩니다. 콜센터에서 받은 1회용(가상) 팩스번호가 필요한 보험사는 그 번호를 Fax 번호에 넣어 발송하고, 유효시간 안에 보내야 합니다. 34개사 모두 위 [보험사별 📄 PDF 저장]·[전체 한꺼번에 저장]으로 공식 청구서·자필 서명·첨부 서류가 합쳐진 PDF를 그대로 저장할 수 있습니다.</p>
+        <p class="fine">종이 출력·스캔 없이 사무실 복합기 전화선으로 바로 나가서 발송 비용 0원입니다. <kbd>Ctrl</kbd> + <kbd>P</kbd> 목록에 Fax가 안 보이면 복합기 팩스 드라이버만 한 번 설치하면 됩니다. 콜센터에서 받은 1회용(가상) 팩스번호가 필요한 보험사는 그 번호를 Fax 번호에 넣어 발송하고, 유효시간 안에 보내야 합니다. 34개사 모두 위 [보험사별 PDF 저장]·[회사별 따로 저장]·[1개 파일로 합쳐서 저장]으로 공식 청구서·자필 서명·첨부 서류가 합쳐진 PDF를 그대로 저장할 수 있습니다.</p>
       </div>
     </div>
 
@@ -1296,7 +1297,7 @@
 <script src="vendor/pdf.min.js"></script>
 <script src="js/claim-forms-data.js?v=20261229a"></script>
 <script src="js/claim-pdf.js?v=20261229a"></script>
-<script src="js/claim-app.js?v=20261229k"></script>
+<script src="js/claim-app.js?v=20261230a"></script>
 <script src="js/app.js?v=20261229h"></script>
 </body>
 </html>

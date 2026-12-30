@@ -226,6 +226,12 @@
 #claim .pdf-official-head strong {font-size:15.5px;font-weight:800;color:#0B2035}
 #claim .pdf-badge {font-size:11.5px;font-weight:800;color:#3F6B4A;background:#E8F1E7;border:1px solid #BFD5C2;border-radius:999px;padding:3px 8px;white-space:nowrap}
 #claim .pdf-official-desc {margin:0 0 10px;font-size:13px;color:#2E4054;line-height:1.55}
+#claim .pdf-save-actions {display:flex;flex-direction:column;gap:8px;margin-top:10px}
+#claim .pdf-save-actions .btn {width:100%;flex:none;padding:0 12px;line-height:1.25;word-break:keep-all}
+@media (min-width:620px) {
+  #claim .pdf-save-actions {flex-direction:row}
+  #claim .pdf-save-actions .btn {flex:1 1 0;width:auto}
+}
 #claim .pdf-preview {margin-top:12px;border:1px solid #E3D9C7;border-radius:12px;background:#fff;padding:10px}
 #claim .pdf-preview-cap {font-size:12.5px;font-weight:800;color:#8A6A31;margin-bottom:8px;line-height:1.45;overflow-wrap:anywhere}
 #claim .pdf-preview canvas {display:block;width:100%;height:auto;border:1px solid #E6DDCC;border-radius:8px;background:#fff}

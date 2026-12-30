@@ -2013,8 +2013,13 @@
     var allReady = sel.length > 0 && sel.every(function(ins){ var c = pdfCache[ins.id]; return !!(c && c.sig === sig && c.built); });
     var allBtn = $('btnSaveAllPdf');
     if(allBtn){
-      allBtn.disabled = !allReady;
-      allBtn.textContent = '⬇️ 전체 한꺼번에 저장 (' + sel.length + '개 PDF)';
+      allBtn.disabled = !allReady || !!saveAllPdfs.busy;
+      allBtn.textContent = '⬇️ 회사별 따로 저장 (' + sel.length + '개 PDF)';
+    }
+    var mergedBtn = $('btnSaveMergedPdf');
+    if(mergedBtn){
+      mergedBtn.disabled = !allReady || !!saveMergedPdf.busy;
+      mergedBtn.textContent = '📄 1개 파일로 합쳐서 저장 (' + sel.length + '개사)';
     }
   }
 
@@ -2151,6 +2156,61 @@
     saveInsurerPdf(b.getAttribute('data-save-pdf'));
   });
   $('btnSaveAllPdf').addEventListener('click', function(){ saveAllPdfs(); });
+
+  /* 선택한 보험사를 순서대로 한 파일에 합쳐 1개 통합 PDF 로 저장 */
+  async function saveMergedPdf(){
+    if(saveMergedPdf.busy) return;
+    var sel = selectedInsurers();
+    if(!sel.length) return;
+    if(!window.PDFLib || !window.PDFLib.PDFDocument){
+      setMsg('msgPdf', 'PDF 병합 라이브러리를 불러오지 못했습니다. 다시 시도해 주세요.', 'err');
+      return;
+    }
+    saveMergedPdf.busy = true;
+    var btn = $('btnSaveMergedPdf');
+    var old = btn.textContent;
+    btn.disabled = true; btn.textContent = '통합 PDF 합치는 중…';
+    var done = [], fail = [], totalPages = 0;
+    try {
+      var merged = await window.PDFLib.PDFDocument.create();
+      for(var i = 0; i < sel.length; i++){
+        var ins = sel[i], c = null;
+        try { c = await buildInsurerPdf(ins.id, false); } catch(err){ c = null; }
+        if(!c || !c.built || !c.built.bytes){ fail.push(ins.name); continue; }
+        var src = await window.PDFLib.PDFDocument.load(c.built.bytes);
+        var copied = await merged.copyPages(src, src.getPageIndices());
+        for(var j = 0; j < copied.length; j++){ merged.addPage(copied[j]); }
+        totalPages += copied.length;
+        done.push(ins.name);
+      }
+      if(!done.length){
+        setMsg('msgPdf', '공식 청구서 PDF를 만들지 못했습니다. 다시 시도해 주세요.', 'err');
+        return;
+      }
+      var outBytes = await merged.save();
+      var d = new Date();
+      var p2 = function(n){ return n < 10 ? '0' + n : '' + n; };
+      var ymd = '' + d.getFullYear() + p2(d.getMonth() + 1) + p2(d.getDate());
+      var fileName = '임현주지사_통합청구서_' + done.length + '개사_' + ymd + '.pdf';
+      var blob = new Blob([outBytes], { type: 'application/pdf' });
+      downloadBlob(blob, fileName);
+      renderPdfPreview();
+      if(fail.length){
+        setMsg('msgPdf', '통합 PDF 저장 완료 — ' + done.length + '개사 총 ' + totalPages + '쪽을 1개 파일로 저장했습니다. 파일명: ' + fileName + ' (' + fmtSize(outBytes.length) + ') · 만들지 못한 보험사: ' + fail.join(', '), 'err');
+        toast('통합 청구서 PDF 1개 저장 · ' + done.length + '개사 ' + totalPages + '쪽 (일부 제외: ' + fail.join(', ') + ')');
+      } else {
+        setMsg('msgPdf', '통합 PDF 저장 완료 — ' + done.length + '개사 총 ' + totalPages + '쪽을 1개 파일로 저장했습니다. 파일명: ' + fileName + ' (' + fmtSize(outBytes.length) + ')', 'ok');
+        toast('통합 청구서 PDF 1개 저장 · ' + done.length + '개사 총 ' + totalPages + '쪽');
+      }
+    } catch(err){
+      setMsg('msgPdf', '통합 PDF를 만들지 못했습니다 — ' + ((err && err.message) || '알 수 없는 오류'), 'err');
+    } finally {
+      saveMergedPdf.busy = false;
+      btn.disabled = false; btn.textContent = old;
+      renderPdfList();
+    }
+  }
+  $('btnSaveMergedPdf').addEventListener('click', function(){ saveMergedPdf(); });
 
   function downloadBlob(blob, fileName){
     var url = URL.createObjectURL(blob);
