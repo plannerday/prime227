@@ -50,6 +50,7 @@
     submittedSig: '',
     submittedItem: null,
     ci: { items: [], loaded: false, loading: false, error: '', errorKind: '', scope: 'all', status: 'all', confirmId: null, busyId: '',
+          query: '', expandedId: null,
           faxId: null, faxBusy: false, faxPages: {}, faxResult: {} },
     step: 1,
     claimType: 'disease',
@@ -2547,6 +2548,7 @@
       state.ci.items = rows || [];
       state.ci.loaded = true;
       if(!state.ci.items.some(function(x){ return x.id === state.ci.confirmId; })) state.ci.confirmId = null;
+      if(state.ci.expandedId && !state.ci.items.some(function(x){ return x.id === state.ci.expandedId; })) state.ci.expandedId = null;
     } catch(err){
       if(state.staff){
         console.error('[claim inbox] 불러오기 실패', err);
@@ -2883,67 +2885,59 @@
     }
   }
 
-  function ciCardHtml(x){
-    var confirming = state.ci.confirmId === x.id;
-    var busy = state.ci.busyId === x.id;
-    var done = x.status === '완료';
-    var ag = x.agent_key ? agentByKey(x.agent_key) : null;
-    var agLabel = ag ? ag.label : ((x.agent_name && x.agent_name.indexOf('지정 없음') < 0) ? x.agent_name : '지정 없음 (지사 공통)');
-    var dis = busy ? ' disabled' : '';
-    var faxRes = state.ci.faxResult[x.id];
-    var info = ciFilesOf(x);
-    var files = info.files || [];
-    var multi = files.length > 1;
-    var totalSize = files.reduce(function(n, f){ return n + (f.size || 0); }, 0) || x.pdf_size || 0;
-    var pdfBtns;
-    if(multi){
-      pdfBtns = '<div class="ci-pdf-row">' + files.map(function(f, i){
-        var lbl = f.insurer || insurerFromFileName(f.name) || ('파일 ' + (i + 1));
-        return '<button type="button" class="ci-btn primary ci-pdf-btn" data-ci-pdf="' + esc(x.id) + '" data-ci-pdf-idx="' + i + '"' + dis + ' title="' + esc(f.name || '') + '">📄 ' + esc(lbl) + ' PDF</button>';
-      }).join('') + '</div>';
-    } else {
-      pdfBtns = '<button type="button" class="ci-btn primary" data-ci-pdf="' + esc(x.id) + '"' + dis + '>📄 PDF 내려받기</button>';
-    }
-    var knownPages = (state.ci.faxPages || {})[x.id] || 0;
-    var fileLine = multi
-      ? ('보험사별 공식 청구서 PDF ' + files.length + '개' + (knownPages ? ' · 총 ' + knownPages + '쪽' : '') + ' · ' + esc(fmtSize(totalSize)) + ' · ' + esc(files.map(function(f){ return f.insurer || insurerFromFileName(f.name) || 'PDF'; }).join(' / ')))
-      : (esc(x.pdf_name || '청구서') + (totalSize ? ' · ' + esc(fmtSize(totalSize)) : ''));
-    return '<article class="ci-card' + (done ? ' done' : '') + '" data-ci-id="' + esc(x.id) + '">' +
-      '<div class="ci-card-top">' +
-        '<span class="ci-agent-badge">👤 담당: ' + esc(agLabel) + '</span>' +
-        '<span class="ci-status-badge' + (done ? ' done' : '') + '">' + esc(ciStatusLabel(x.status)) + '</span>' +
-        '<time class="ci-time">접수 ' + esc(fmtKst(x.created_at)) + '</time>' +
-      '</div>' +
-      '<div class="ci-card-main">' +
-        '<strong class="ci-name">' + esc(x.applicant_name || '이름 없음') + '</strong>' +
-        '<span class="ci-chip">' + esc(x.claim_type || '-') + '</span>' +
-      '</div>' +
-      '<p class="ci-line"><span>보험사</span> ' + esc(x.insurer_names || '-') + '</p>' +
-      ciFaxDirHtml(x) +
-      '<p class="ci-line"><span>파일</span> ' + fileLine + '</p>' +
-      (faxRes ? '<p class="ci-line ci-fax-line"><span>팩스</span> 발송 접수 완료(시연 · 실제 API 연동 전) · ' + esc(fmtKst(faxRes.at)) + '</p>' : '') +
-      '<div class="ci-actions">' +
-        pdfBtns +
-        '<button type="button" class="ci-btn fax" data-ci-fax="' + esc(x.id) + '"' + dis + '>📠 팩스 보내기(시연)</button>' +
-        '<button type="button" class="ci-btn" data-ci-toggle="' + esc(x.id) + '"' + dis + '>' + (done ? '대기 되돌리기' : '처리 완료') + '</button>' +
-        '<button type="button" class="ci-btn danger" data-ci-del="' + esc(x.id) + '"' + dis + '>삭제</button>' +
-      '</div>' +
-      (confirming
-        ? '<div class="ci-confirm">' +
-            '<p><b>이 접수를 삭제할까요?</b><br>보관된 청구서 파일' + (multi ? ' ' + files.length + '개' : '') + '과 접수 기록이 함께 삭제되며 되돌릴 수 없습니다.</p>' +
-            '<div class="ci-confirm-acts">' +
-              '<button type="button" class="ci-btn danger" data-ci-del-ok="' + esc(x.id) + '"' + dis + '>삭제 확인</button>' +
-              '<button type="button" class="ci-btn" data-ci-del-cancel="' + esc(x.id) + '">취소</button>' +
-            '</div>' +
-          '</div>' : '') +
-      faxPanelHtml(x) +
-    '</article>';
+  /* ---------------- 접수함 검색 도우미 (2026-12-30) ---------------- */
+  function ciShortTime(iso){
+    if(!iso) return '-';
+    var d = new Date(iso);
+    if(isNaN(d.getTime())) return String(iso);
+    function p(n){ return n < 10 ? '0' + n : '' + n; }
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
   }
-
-  function renderClaimInbox(){
-    var box = $('claimInbox');
-    if(!box) return;
-    if(!state.staff){ box.innerHTML = ''; return; }
+  /* 접수 건의 보험사 이름 목록 — insurer_names(문자열/배열) + 첨부 파일의 보험사 이름 보완 */
+  function ciInsurerList(x){
+    var raw = x ? x.insurer_names : '';
+    var names = [];
+    if(Array.isArray(raw)) names = raw.map(function(s){ return String(s || '').trim(); });
+    else names = String(raw || '').split(/[,，\/]/).map(function(s){ return s.trim(); });
+    names = names.filter(Boolean);
+    try {
+      (ciFilesOf(x).files || []).forEach(function(f){
+        var n = f.insurer || insurerFromFileName(f.name);
+        if(n && names.indexOf(n) < 0) names.push(n);
+      });
+    } catch(e){ /* ignore */ }
+    return names;
+  }
+  function ciInsurerSummary(x){
+    var names = ciInsurerList(x);
+    if(!names.length) return '보험사 미지정';
+    return names.length > 1 ? (names[0] + ' 외 ' + (names.length - 1) + '건') : names[0];
+  }
+  /* 검색 비교용 정규화 — 대소문자·띄어쓰기·하이픈·괄호·점 무시 */
+  function ciNorm(s){ return String(s == null ? '' : s).toLowerCase().replace(/[\s\-–—_.()\[\]]/g, ''); }
+  /* 검색 대상 텍스트 — 항목의 모든 문자열 값 + 담당 설계사 라벨/키/이름 + 보험사 + 상태 라벨 */
+  function ciSearchHay(x){
+    var parts = [];
+    (function collect(v, depth){
+      if(v == null || depth > 3) return;
+      if(typeof v === 'string' || typeof v === 'number'){ parts.push(String(v)); return; }
+      if(Array.isArray(v)){ v.forEach(function(it){ collect(it, depth + 1); }); return; }
+      if(typeof v === 'object'){ Object.keys(v).forEach(function(k){ collect(v[k], depth + 1); }); }
+    })(x, 0);
+    if(x){
+      if(x.agent_key){
+        var ag = agentByKey(x.agent_key);
+        if(ag){ parts.push(ag.label, ag.name, ag.role); (ag.aliases || []).forEach(function(a){ parts.push(a); }); }
+      } else {
+        parts.push('지사 공통', '지정 없음');
+      }
+      parts.push(ciStatusLabel(x.status));
+    }
+    ciInsurerList(x).forEach(function(n){ parts.push(n); });
+    return ciNorm(parts.join(' '));
+  }
+  /* 현재 담당 범위·상태 필터·검색어를 모두 적용한 목록 계산 */
+  function ciView(){
     var items = state.ci.items || [];
     var scope = state.ci.scope || 'all';
     var statusF = state.ci.status || 'all';
@@ -2965,56 +2959,195 @@
       if(statusF === '완료') return x.status === '완료';
       return true;
     });
-    var mineLabel = isAdm ? '지사 공통만 보기' : '내 담당만 보기';
+    var q = String(state.ci.query || '').trim();
+    var tokens = q.split(/\s+/).map(ciNorm).filter(Boolean);
+    var results = tokens.length
+      ? list.filter(function(x){
+          var hay = ciSearchHay(x);
+          return tokens.every(function(t){ return hay.indexOf(t) >= 0; });
+        })
+      : list;
+    return { items: items, scope: scope, statusF: statusF, isAdm: isAdm, myKey: myKey,
+             mineUnavailable: mineUnavailable, mineCount: mineCount, scoped: scoped,
+             pend: pend, doneN: doneN, list: list, results: results, q: q, tokens: tokens };
+  }
+
+  function ciCardHtml(x){
+    var expanded = state.ci.expandedId === x.id;
+    var confirming = state.ci.confirmId === x.id;
+    var busy = state.ci.busyId === x.id;
+    var done = x.status === '완료';
+    var ag = x.agent_key ? agentByKey(x.agent_key) : null;
+    var agLabel = ag ? ag.label : ((x.agent_name && x.agent_name.indexOf('지정 없음') < 0) ? x.agent_name : '지정 없음 (지사 공통)');
+    var agShort = ag ? ag.label : (x.agent_key ? (x.agent_name || x.agent_key) : '지사 공통');
+    var dis = busy ? ' disabled' : '';
+    var faxRes = state.ci.faxResult[x.id];
+    var info = ciFilesOf(x);
+    var files = info.files || [];
+    var multi = files.length > 1;
+    var totalSize = files.reduce(function(n, f){ return n + (f.size || 0); }, 0) || x.pdf_size || 0;
+    var pdfBtns;
+    if(multi){
+      pdfBtns = '<div class="ci-pdf-row">' + files.map(function(f, i){
+        var lbl = f.insurer || insurerFromFileName(f.name) || ('파일 ' + (i + 1));
+        return '<button type="button" class="ci-btn primary ci-pdf-btn" data-ci-pdf="' + esc(x.id) + '" data-ci-pdf-idx="' + i + '"' + dis + ' title="' + esc(f.name || '') + '">📄 ' + esc(lbl) + ' PDF</button>';
+      }).join('') + '</div>';
+    } else {
+      pdfBtns = '<button type="button" class="ci-btn primary" data-ci-pdf="' + esc(x.id) + '"' + dis + '>📄 PDF 내려받기</button>';
+    }
+    var knownPages = (state.ci.faxPages || {})[x.id] || 0;
+    var fileLine = multi
+      ? ('보험사별 공식 청구서 PDF ' + files.length + '개' + (knownPages ? ' · 총 ' + knownPages + '쪽' : '') + ' · ' + esc(fmtSize(totalSize)) + ' · ' + esc(files.map(function(f){ return f.insurer || insurerFromFileName(f.name) || 'PDF'; }).join(' / ')))
+      : (esc(x.pdf_name || '청구서') + (totalSize ? ' · ' + esc(fmtSize(totalSize)) : ''));
+    var phone = x.phone || x.applicant_phone || x.contact || x.phone_number || x.tel || '';
+    var insurersAll = ciInsurerList(x).join(', ') || '-';
+
+    var detail = '';
+    if(expanded){
+      detail = '<div class="ci-detail" id="ci-detail-' + esc(x.id) + '">' +
+        '<dl class="ci-info">' +
+          (phone ? '<div class="ci-info-row"><dt>연락처</dt><dd>' + esc(phone) + '</dd></div>' : '') +
+          '<div class="ci-info-row"><dt>청구 유형</dt><dd>' + esc(x.claim_type || '-') + '</dd></div>' +
+          '<div class="ci-info-row"><dt>보험사</dt><dd>' + esc(insurersAll) + '</dd></div>' +
+          '<div class="ci-info-row"><dt>파일</dt><dd>' + fileLine + '</dd></div>' +
+          '<div class="ci-info-row"><dt>접수 시각</dt><dd>' + esc(fmtKst(x.created_at)) + '</dd></div>' +
+          '<div class="ci-info-row"><dt>담당</dt><dd>' + esc(agLabel) + '</dd></div>' +
+          (faxRes ? '<div class="ci-info-row ci-fax-line"><dt>팩스</dt><dd>발송 접수 완료(시연 · 실제 API 연동 전) · ' + esc(fmtKst(faxRes.at)) + '</dd></div>' : '') +
+        '</dl>' +
+        '<div class="ci-actions ci-pdf-actions">' + pdfBtns + '</div>' +
+        ciFaxDirHtml(x) +
+        '<div class="ci-actions">' +
+          '<button type="button" class="ci-btn fax" data-ci-fax="' + esc(x.id) + '"' + dis + '>📠 팩스 보내기(시연)</button>' +
+          '<button type="button" class="ci-btn" data-ci-toggle="' + esc(x.id) + '"' + dis + '>' + (done ? '대기 되돌리기' : '처리 완료') + '</button>' +
+          '<button type="button" class="ci-btn danger" data-ci-del="' + esc(x.id) + '"' + dis + '>삭제</button>' +
+        '</div>' +
+        (confirming
+          ? '<div class="ci-confirm">' +
+              '<p><b>이 접수를 삭제할까요?</b><br>보관된 청구서 파일' + (multi ? ' ' + files.length + '개' : '') + '과 접수 기록이 함께 삭제되며 되돌릴 수 없습니다.</p>' +
+              '<div class="ci-confirm-acts">' +
+                '<button type="button" class="ci-btn danger" data-ci-del-ok="' + esc(x.id) + '"' + dis + '>삭제 확인</button>' +
+                '<button type="button" class="ci-btn" data-ci-del-cancel="' + esc(x.id) + '">취소</button>' +
+              '</div>' +
+            '</div>' : '') +
+        faxPanelHtml(x) +
+      '</div>';
+    }
+
+    return '<article class="ci-card' + (done ? ' done' : '') + (expanded ? ' open' : '') + '" data-ci-id="' + esc(x.id) + '">' +
+      '<button type="button" class="ci-sum" data-ci-expand="' + esc(x.id) + '" aria-expanded="' + (expanded ? 'true' : 'false') + '" aria-controls="ci-detail-' + esc(x.id) + '">' +
+        '<span class="ci-sum-l">' +
+          '<span class="ci-sum-main">' +
+            '<span class="ci-status-badge' + (done ? ' done' : '') + '">' + (done ? '완료' : '대기') + '</span>' +
+            '<strong class="ci-name">' + esc(x.applicant_name || '이름 없음') + '</strong>' +
+            '<span class="ci-sum-meta">' +
+              '<span class="ci-ins-sum">' + esc(ciInsurerSummary(x)) + '</span>' +
+              '<span class="ci-agent-badge">👤 ' + esc(agShort) + '</span>' +
+            '</span>' +
+          '</span>' +
+        '</span>' +
+        '<span class="ci-sum-r">' +
+          '<time class="ci-time">' + esc(ciShortTime(x.created_at)) + '</time>' +
+          '<span class="ci-chev" aria-hidden="true">⌄</span>' +
+        '</span>' +
+      '</button>' +
+      detail +
+    '</article>';
+  }
+
+  function ciResultsHtml(d){
+    if(state.ci.loading && !state.ci.loaded){
+      return '<div class="ci-empty">접수된 청구서를 불러오는 중…</div>';
+    }
+    if(state.ci.error){
+      if(state.ci.errorKind === 'not_configured'){
+        return '<div class="ci-empty ci-empty-warn"><b>접수함 저장소가 아직 연결되지 않았습니다</b>' +
+          '<p>관리자에게 받은 SQL 파일(<code>2026-12-29-claims-inbox.sql</code>)을 Supabase SQL Editor에서 한 번 실행하면 고객이 접수한 청구서가 이곳에 쌓입니다.</p>' +
+          '<button type="button" class="ci-btn" id="ciRefreshRetry">다시 확인</button></div>';
+      }
+      return '<div class="ci-empty ci-empty-warn"><b>접수함을 불러오지 못했습니다</b>' +
+        '<p>' + esc(state.ci.error) + '</p>' +
+        '<button type="button" class="ci-btn" id="ciRefreshRetry">다시 확인</button></div>';
+    }
+    if(!state.ci.loaded || state.ci.loading){
+      return '<div class="ci-empty">접수된 청구서를 불러오는 중…</div>';
+    }
+    if(d.mineUnavailable){
+      return '<div class="ci-empty"><b>담당 설계사로 지정되지 않은 계정입니다</b>전체 보기에서 접수된 청구서를 확인해 주세요.</div>';
+    }
+    if(d.results.length === 0){
+      if(d.items.length === 0){
+        return '<div class="ci-empty"><b>아직 접수된 청구서가 없습니다</b>고객이 간편청구 4단계의 [지사 담당 설계사에게 바로 접수하기]로 보내면 여기에 표시됩니다.</div>';
+      }
+      if(d.tokens.length){
+        return '<div class="ci-empty"><b>‘' + esc(d.q) + '’ 검색 결과가 없습니다</b>다른 검색어로 찾아보거나 위의 × 버튼으로 검색어를 지워 보세요.</div>';
+      }
+      return '<div class="ci-empty"><b>조건에 맞는 접수된 청구서가 없습니다</b>위의 담당 범위·처리 상태 필터를 바꿔 보세요.</div>';
+    }
+    return '<div class="ci-list">' + d.results.map(ciCardHtml).join('') + '</div>';
+  }
+
+  /* 검색어 입력 시에는 결과 영역과 건수만 부분 갱신 — 입력창(포커스·한글 IME 조합)은 건드리지 않습니다 */
+  function updateClaimInboxResults(){
+    var box = $('claimInbox');
+    if(!box || !state.staff) return;
+    var d = ciView();
+    var res = $('ciResults');
+    if(res) res.innerHTML = ciResultsHtml(d);
+    var cnt = $('ciCount');
+    if(cnt){
+      cnt.textContent = d.tokens.length
+        ? ('검색 결과 ' + d.results.length + '건 / 전체 ' + d.items.length + '건')
+        : (d.results.length + '건 / 전체 ' + d.items.length + '건');
+    }
+    var clr = $('ciSearchClear');
+    if(clr) clr.hidden = !String(state.ci.query || '').length;
+    var inp = $('ciSearch');
+    if(inp && document.activeElement !== inp && inp.value !== String(state.ci.query || '')) inp.value = String(state.ci.query || '');
+  }
+
+  function clearInboxSearch(refocus){
+    state.ci.query = '';
+    var inp = $('ciSearch');
+    if(inp) inp.value = '';
+    updateClaimInboxResults();
+    if(refocus && inp){ try { inp.focus(); } catch(e){ /* ignore */ } }
+  }
+
+  function renderClaimInbox(){
+    var box = $('claimInbox');
+    if(!box) return;
+    if(!state.staff){ box.innerHTML = ''; return; }
+    var d = ciView();
     var fbtn = function(attr, val, label, on){
       return '<button type="button" class="ci-fbtn' + (on ? ' on' : '') + '" ' + attr + '="' + esc(val) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + esc(label) + '</button>';
     };
-
-    var body;
-    if(state.ci.loading && !state.ci.loaded){
-      body = '<div class="ci-empty">접수된 청구서를 불러오는 중…</div>';
-    } else if(state.ci.error){
-      if(state.ci.errorKind === 'not_configured'){
-        body = '<div class="ci-empty ci-empty-warn"><b>접수함 저장소가 아직 연결되지 않았습니다</b>' +
-          '<p>관리자에게 받은 SQL 파일(<code>2026-12-29-claims-inbox.sql</code>)을 Supabase SQL Editor에서 한 번 실행하면 고객이 접수한 청구서가 이곳에 쌓입니다.</p>' +
-          '<button type="button" class="ci-btn" id="ciRefreshRetry">다시 확인</button></div>';
-      } else {
-        body = '<div class="ci-empty ci-empty-warn"><b>접수함을 불러오지 못했습니다</b>' +
-          '<p>' + esc(state.ci.error) + '</p>' +
-          '<button type="button" class="ci-btn" id="ciRefreshRetry">다시 확인</button></div>';
-      }
-    } else if(!state.ci.loaded || state.ci.loading){
-      body = '<div class="ci-empty">접수된 청구서를 불러오는 중…</div>';
-    } else if(mineUnavailable){
-      body = '<div class="ci-empty"><b>담당 설계사로 지정되지 않은 계정입니다</b>전체 보기에서 접수된 청구서를 확인해 주세요.</div>';
-    } else if(list.length === 0){
-      body = '<div class="ci-empty"><b>' + (items.length === 0 ? '아직 접수된 청구서가 없습니다' : '조건에 맞는 접수된 청구서가 없습니다') + '</b>' +
-        (items.length === 0 ? '고객이 간편청구 4단계의 [지사 담당 설계사에게 바로 접수하기]로 보내면 여기에 표시됩니다.' : '위의 담당 범위·처리 상태 필터를 바꿔 보세요.') + '</div>';
-    } else {
-      body = '<div class="ci-list">' + list.map(ciCardHtml).join('') + '</div>';
-    }
+    var mineLabel = d.isAdm ? '지사 공통' : '내 담당';
+    var q = String(state.ci.query || '');
 
     box.innerHTML =
       '<div class="ci-head">' +
-        '<div class="ci-head-l">' +
-          '<p class="eyebrow">STAFF · 접수된 청구함</p>' +
-          '<h2 class="ci-title">📥 접수된 청구함 <span class="ci-total">총 ' + items.length + '건</span></h2>' +
-          '<p class="ci-sub">고객이 [지사 담당 설계사에게 바로 접수하기]로 보낸 청구서입니다. 파일은 비공개 보관함에 저장되며 로그인한 지사 직원만 내려받을 수 있습니다.</p>' +
-        '</div>' +
+        '<h2 class="ci-title">📥 접수된 청구함 <span class="ci-total">' + d.items.length + '건</span></h2>' +
         '<button type="button" class="ci-refresh" id="ciRefresh"' + (state.ci.loading ? ' disabled' : '') + '>' + (state.ci.loading ? '불러오는 중…' : '↻ 새로고침') + '</button>' +
+      '</div>' +
+      '<div class="ci-searchbar">' +
+        '<span class="ci-search-ic" aria-hidden="true"></span>' +
+        '<input type="text" class="ci-search-input" id="ciSearch" value="' + esc(q) + '" placeholder="고객명, 연락처, 보험사, 담당자 검색…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="접수된 청구서 검색">' +
+        '<button type="button" class="ci-search-clear" id="ciSearchClear" aria-label="검색어 지우기" title="검색어 지우기"' + (q ? '' : ' hidden') + '>×</button>' +
       '</div>' +
       '<div class="ci-filters">' +
         '<div class="ci-fgroup" role="group" aria-label="담당 범위">' +
-          fbtn('data-ci-scope', 'all', '전체 보기 ' + items.length, scope === 'all') +
-          fbtn('data-ci-scope', 'mine', mineLabel + ' ' + mineCount, scope === 'mine') +
+          fbtn('data-ci-scope', 'all', '전체 ' + d.items.length, d.scope === 'all') +
+          fbtn('data-ci-scope', 'mine', mineLabel + ' ' + d.mineCount, d.scope === 'mine') +
         '</div>' +
         '<div class="ci-fgroup" role="group" aria-label="처리 상태">' +
-          fbtn('data-ci-statusf', 'all', '전체 상태 ' + scoped.length, statusF === 'all') +
-          fbtn('data-ci-statusf', '대기', '접수 대기 ' + pend, statusF === '대기') +
-          fbtn('data-ci-statusf', '완료', '처리 완료 ' + doneN, statusF === '완료') +
+          fbtn('data-ci-statusf', 'all', '전체 ' + d.scoped.length, d.statusF === 'all') +
+          fbtn('data-ci-statusf', '대기', '대기 ' + d.pend, d.statusF === '대기') +
+          fbtn('data-ci-statusf', '완료', '완료 ' + d.doneN, d.statusF === '완료') +
         '</div>' +
       '</div>' +
-      body;
+      '<p class="ci-count" id="ciCount" role="status" aria-live="polite"></p>' +
+      '<div class="ci-results" id="ciResults"></div>';
+    updateClaimInboxResults();
   }
 
   function ciFind(id){ return (state.ci.items || []).filter(function(x){ return x.id === id; })[0] || null; }
@@ -3072,6 +3205,7 @@
       await DB.deleteClaimSubmission(item);
       state.ci.items = (state.ci.items || []).filter(function(x){ return x.id !== id; });
       state.ci.confirmId = null;
+      if(state.ci.expandedId === id) state.ci.expandedId = null;
       if(state.ci.faxId === id) state.ci.faxId = null;
       delete state.ci.faxResult[id]; delete state.ci.faxPages[id];
       toast('삭제했습니다. 청구서 파일과 접수 기록을 함께 지웠습니다.', 'ok');
@@ -3088,6 +3222,14 @@
     if(!state.staff) return;
     var t = e.target;
     var b;
+    if((b = t.closest('#ciSearchClear'))){ clearInboxSearch(true); return; }
+    if((b = t.closest('[data-ci-expand]'))){
+      var eid = b.dataset.ciExpand;
+      state.ci.expandedId = (state.ci.expandedId === eid) ? null : eid;
+      state.ci.confirmId = null;
+      renderClaimInbox();
+      return;
+    }
     if((b = t.closest('[data-ci-scope]'))){ state.ci.scope = b.dataset.ciScope === 'mine' ? 'mine' : 'all'; state.ci.confirmId = null; renderClaimInbox(); return; }
     if((b = t.closest('[data-ci-statusf]'))){ state.ci.status = b.dataset.ciStatusf || 'all'; state.ci.confirmId = null; renderClaimInbox(); return; }
     if(t.closest('#ciRefresh') || t.closest('#ciRefreshRetry')){ loadClaimInbox(true); return; }
@@ -3100,6 +3242,20 @@
     if((b = t.closest('[data-ci-del]'))){ state.ci.confirmId = b.dataset.ciDel; renderClaimInbox(); return; }
     if((b = t.closest('[data-ci-del-cancel]'))){ state.ci.confirmId = null; renderClaimInbox(); return; }
     if((b = t.closest('[data-ci-del-ok]'))){ handleClaimDelete(b.dataset.ciDelOk); return; }
+  });
+
+  /* 검색 입력 — 결과 영역(#ciResults)·건수만 부분 갱신해 포커스와 한글 IME 조합이 끊기지 않게 합니다 */
+  $('claimInbox').addEventListener('input', function(e){
+    if(e.target && e.target.id === 'ciSearch'){
+      state.ci.query = e.target.value;
+      updateClaimInboxResults();
+    }
+  });
+  $('claimInbox').addEventListener('keydown', function(e){
+    if(e.target && e.target.id === 'ciSearch' && e.key === 'Escape' && state.ci.query){
+      e.preventDefault();
+      clearInboxSearch(true);
+    }
   });
 
   /* ------------------------------------------------------------------ */
@@ -3124,6 +3280,7 @@
       state.ci.confirmId = null; state.ci.busyId = '';
       state.ci.faxId = null; state.ci.faxBusy = false; state.ci.faxPages = {}; state.ci.faxDetail = {}; state.ci.faxResult = {};
       state.ci.scope = 'all'; state.ci.status = 'all';
+      state.ci.query = ''; state.ci.expandedId = null;
       var inboxBox = $('claimInbox');
       if(inboxBox) inboxBox.innerHTML = '';
       notifyClaimPending();

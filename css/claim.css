@@ -424,20 +424,33 @@
 #claim #claimSubmitDoneDesc{background:#fff;border:1px solid #E3D9C7;border-radius:10px;padding:9px 11px;text-align:left;font-weight:700;overflow-wrap:anywhere;}
 #claim .claim-submit-done-note{font-size:12px !important;color:#64707E !important;margin-top:8px !important;}
 
-/* 직원 전용 📥 접수된 청구함 */
+/* 직원 전용 📥 접수된 청구함 — 검색 + 심플 아코디언 UI (2026-12-30) */
 #claim .claim-inbox{margin:4px 0 8px;}
-#claim .ci-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;}
-#claim .ci-head-l{min-width:0;flex:1;}
-#claim .ci-title{margin:0 0 4px;font-size:21px;font-weight:800;color:#0B2035;letter-spacing:-.4px;line-height:1.35;}
-#claim .ci-total{font-size:12.5px;font-weight:800;color:#8A6A31;background:#F6EFE1;border:1px solid #E2D3B4;border-radius:999px;padding:2px 9px;vertical-align:middle;margin-left:4px;white-space:nowrap;}
-#claim .ci-sub{margin:0;font-size:13px;color:#5F6F80;line-height:1.55;}
-#claim .ci-refresh{min-height:42px;padding:0 14px;border-radius:10px;border:1.5px solid #D8CDB6;background:#FFFDF8;color:#1E3448;font-size:13px;font-weight:800;flex:none;}
+#claim .ci-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;}
+#claim .ci-title{margin:0;font-size:20px;font-weight:800;color:#0B2035;letter-spacing:-.4px;line-height:1.3;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+#claim .ci-total{font-size:12px;font-weight:800;color:#8A6A31;background:#F6EFE1;border:1px solid #E2D3B4;border-radius:999px;padding:2px 9px;vertical-align:middle;white-space:nowrap;line-height:1.4;}
+#claim .ci-refresh{min-height:40px;padding:0 12px;border-radius:10px;border:1.5px solid #D8CDB6;background:#FFFDF8;color:#1E3448;font-size:12.5px;font-weight:800;flex:none;white-space:nowrap;}
 #claim .ci-refresh:hover{background:#FBF4E4;}
 #claim .ci-refresh[disabled]{opacity:.55;cursor:default;}
-#claim .ci-filters{display:flex;flex-wrap:wrap;gap:8px 10px;margin:0 0 12px;}
-#claim .ci-fgroup{display:flex;flex-wrap:wrap;gap:5px;background:#EDE6D8;border-radius:11px;padding:4px;}
-#claim .ci-fbtn{min-height:40px;padding:0 12px;border-radius:8px;border:1.5px solid transparent;background:transparent;color:#44546A;font-size:12.5px;font-weight:800;line-height:1.25;white-space:nowrap;}
-#claim .ci-fbtn.on{background:#FFFDF8;border-color:#C2A469;color:#0B2035;box-shadow:0 1px 5px rgba(11,32,53,.08);}
+
+/* 검색 입력창 — 필터 바 위 */
+#claim .ci-searchbar{position:relative;display:flex;align-items:center;margin:0 0 8px;}
+#claim .ci-search-ic{position:absolute;left:12px;z-index:2;width:18px;height:18px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364707E' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='6.5'/%3E%3Cpath d='M16 16l4.5 4.5'/%3E%3C/svg%3E") center/18px 18px no-repeat;}
+#claim .ci-search-input{width:100%;min-height:46px;border:1.5px solid #D8CDB6;border-radius:12px;background:#fff;padding:0 46px 0 38px;font-size:16px;font-weight:700;color:#0B2035;line-height:1.2;-webkit-appearance:none;appearance:none;}
+#claim .ci-search-input::placeholder{color:#8A97A6;font-weight:600;}
+#claim .ci-search-input:focus{outline:none;border-color:#C2A469;box-shadow:0 0 0 3px rgba(194,164,105,.22);}
+#claim .ci-search-clear{position:absolute;right:6px;z-index:2;width:36px;height:36px;border-radius:50%;border:none;background:#EFE9DC;color:#3A4B5E;font-size:20px;font-weight:800;line-height:1;display:inline-flex;align-items:center;justify-content:center;padding:0 0 2px;cursor:pointer;}
+#claim .ci-search-clear:hover{background:#E5DCC8;}
+#claim .ci-search-clear[hidden]{display:none;}
+
+/* 컴팩트 필터 바 */
+#claim .ci-filters{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px;}
+#claim .ci-fgroup{display:flex;flex-wrap:wrap;gap:3px;background:#EDE6D8;border-radius:10px;padding:3px;}
+#claim .ci-fbtn{min-height:34px;padding:0 10px;border-radius:8px;border:1.5px solid transparent;background:transparent;color:#44546A;font-size:12px;font-weight:800;line-height:1.2;white-space:nowrap;}
+#claim .ci-fbtn.on{background:#FFFDF8;border-color:#C2A469;color:#0B2035;box-shadow:0 1px 4px rgba(11,32,53,.08);}
+#claim .ci-count{margin:0 0 8px 2px;font-size:12px;font-weight:700;color:#64707E;line-height:1.4;}
+#claim .ci-results{min-height:10px;}
+
 #claim .ci-empty{border:1.5px dashed #D8CDB6;border-radius:14px;background:#FFFDF8;padding:22px 16px;text-align:center;color:#5F6F80;font-size:13.5px;line-height:1.6;margin-top:6px;}
 #claim .ci-empty b{display:block;font-size:15px;color:#0B2035;margin-bottom:4px;}
 #claim .ci-empty p{margin:4px 0;}
@@ -445,20 +458,35 @@
 #claim .ci-empty-warn{border-color:#D9C08A;background:#FDF8EE;}
 #claim .ci-err-detail{font-size:11.5px !important;color:#8A6A31 !important;overflow-wrap:anywhere;}
 #claim .ci-empty .ci-btn{margin-top:8px;}
-#claim .ci-list{display:flex;flex-direction:column;gap:10px;}
-#claim .ci-card{border:1.5px solid #E3D9C7;border-radius:14px;background:#FFFDF8;padding:13px 13px 12px;box-shadow:0 3px 10px rgba(11,32,53,.05);}
+
+/* 심플 요약 줄 + 펼침 상세 */
+#claim .ci-list{display:flex;flex-direction:column;gap:7px;}
+#claim .ci-card{border:1.5px solid #E3D9C7;border-radius:13px;background:#FFFDF8;box-shadow:0 2px 7px rgba(11,32,53,.05);overflow:hidden;}
 #claim .ci-card.done{border-color:#BFD5C2;background:#F8FBF7;}
-#claim .ci-card-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
-#claim .ci-agent-badge{display:inline-flex;align-items:center;font-size:12px;font-weight:800;color:#0B2035;background:#F6EFE1;border:1px solid #D9C08A;border-radius:999px;padding:3px 9px;line-height:1.3;}
-#claim .ci-status-badge{display:inline-flex;align-items:center;font-size:12px;font-weight:800;color:#8A6A31;background:#FBF4E4;border:1px solid #E2D3B4;border-radius:999px;padding:3px 9px;line-height:1.3;}
-#claim .ci-status-badge.done{color:#2F5A3B;background:#E8F1E7;border-color:#BFD5C2;}
-#claim .ci-time{margin-left:auto;font-size:12px;color:#64707E;font-variant-numeric:tabular-nums;white-space:nowrap;}
-#claim .ci-card-main{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:6px;}
-#claim .ci-name{font-size:17px;font-weight:800;color:#0B2035;letter-spacing:-.2px;}
-#claim .ci-chip{font-size:12px;font-weight:700;color:#2E4054;background:#fff;border:1px solid #E3D9C7;border-radius:8px;padding:2px 7px;line-height:1.4;}
-#claim .ci-line{margin:0 0 4px;font-size:13px;color:#152C42;line-height:1.5;overflow-wrap:anywhere;}
-#claim .ci-line span{display:inline-block;min-width:44px;color:#64707E;font-size:12px;font-weight:700;margin-right:4px;}
-#claim .ci-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;}
+#claim .ci-card.open{border-color:#C2A469;box-shadow:0 5px 16px rgba(11,32,53,.10);}
+#claim .ci-sum{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:54px;padding:10px 12px;border:none;background:transparent;text-align:left;cursor:pointer;font:inherit;color:inherit;}
+#claim .ci-sum:hover{background:rgba(194,164,105,.08);}
+#claim .ci-sum-l{display:flex;align-items:center;gap:8px;min-width:0;flex:1;}
+#claim .ci-status-badge{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:38px;font-size:11.5px;font-weight:800;color:#7A5A14;background:#FFF1C9;border:1px solid #E5C56E;border-radius:999px;padding:3px 8px;line-height:1.3;white-space:nowrap;}
+#claim .ci-status-badge.done{color:#2B5938;background:#E1F1E3;border-color:#9CCAA5;}
+#claim .ci-sum-main{display:flex;align-items:center;gap:3px 8px;flex-wrap:wrap;min-width:0;}
+#claim .ci-name{font-size:17px;font-weight:800;color:#0B2035;letter-spacing:-.2px;line-height:1.3;}
+#claim .ci-sum-meta{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;}
+#claim .ci-ins-sum{font-size:13px;font-weight:700;color:#2E4054;line-height:1.35;overflow-wrap:anywhere;}
+#claim .ci-agent-badge{display:inline-flex;align-items:center;font-size:11px;font-weight:800;color:#5B4A25;background:#F6EFE1;border:1px solid #D9C08A;border-radius:999px;padding:1px 7px;line-height:1.4;white-space:nowrap;}
+#claim .ci-sum-r{display:flex;align-items:center;gap:5px;flex:none;}
+#claim .ci-time{font-size:12px;font-weight:700;color:#64707E;font-variant-numeric:tabular-nums;white-space:nowrap;}
+#claim .ci-chev{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;background:#F1EBDE;color:#44546A;font-size:16px;font-weight:800;line-height:1;padding-bottom:4px;transition:transform .18s ease,background .18s ease;}
+#claim .ci-card.open .ci-chev{transform:rotate(180deg);background:#E9D9B4;color:#6B4E16;padding-bottom:0;padding-top:4px;}
+
+#claim .ci-detail{padding:4px 12px 12px;border-top:1px solid #E9E0CE;}
+#claim .ci-info{margin:6px 0 10px;display:flex;flex-direction:column;gap:3px;}
+#claim .ci-info-row{display:flex;gap:6px;font-size:13px;line-height:1.5;color:#152C42;}
+#claim .ci-info-row dt{flex:none;width:58px;color:#64707E;font-size:12px;font-weight:700;padding-top:1px;}
+#claim .ci-info-row dd{margin:0;min-width:0;flex:1;overflow-wrap:anywhere;font-weight:600;}
+#claim .ci-info-row.ci-fax-line dd{color:#2F5A3B;font-weight:800;}
+
+#claim .ci-actions{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px;}
 #claim .ci-btn{min-height:44px;padding:0 13px;border-radius:10px;border:1.5px solid #D8CDB6;background:#fff;color:#1E3448;font-size:13px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;gap:4px;line-height:1.25;}
 #claim .ci-btn:hover{background:#FBF4E4;}
 #claim .ci-btn.primary{background:linear-gradient(180deg,#16324A,#0B2035);border-color:#0B2035;color:#F8F1E2;}
@@ -467,6 +495,9 @@
 #claim .ci-btn.danger:hover{background:#FBEDEA;}
 #claim .ci-btn[disabled]{opacity:.5;cursor:default;}
 #claim .ci-actions .ci-btn{flex:1 1 auto;}
+#claim .ci-actions .ci-pdf-row{flex:1 1 100%;}
+#claim .ci-pdf-row{display:flex;flex-wrap:wrap;gap:6px;width:100%;}
+#claim .ci-pdf-row .ci-btn{flex:1 1 130px;min-width:120px;min-height:48px;font-size:14px;}
 #claim .ci-btn.fax{border-color:#C2A469;background:#FFF7E4;color:#6B4E16;}
 #claim .ci-btn.fax:hover{background:#FBF0D6;}
 #claim .ci-confirm{margin-top:9px;border:1.5px solid #E8C4BC;background:#FBEDEA;border-radius:11px;padding:10px 11px;}
@@ -485,13 +516,21 @@
 #claim .ci-fax-list li b{font-weight:800;color:#0B2035;}
 #claim .ci-fax-list li span{font-variant-numeric:tabular-nums;color:#6B4E16;font-weight:700;overflow-wrap:anywhere;}
 #claim .ci-fax-calc{margin:0 0 8px;font-size:12.5px;font-weight:700;color:#0B2035;line-height:1.5;overflow-wrap:anywhere;}
-#claim .ci-fax-line span{color:#2F5A3B;}
 #claim .ci-fax .ci-confirm-acts .ci-btn{min-height:40px;font-size:12.5px;}
 @media (max-width:480px){
+  #claim .ci-title{font-size:18px;}
   #claim .ci-fgroup{width:100%;}
-  #claim .ci-fbtn{flex:1 1 auto;padding:0 8px;font-size:12px;}
-  #claim .ci-time{margin-left:0;flex-basis:100%;}
-  #claim .ci-title{font-size:19px;}
+  #claim .ci-fbtn{flex:1 1 0;padding:0 6px;min-height:36px;}
+  #claim .ci-sum{padding:10px 10px;gap:6px;}
+  #claim .ci-sum-l{gap:6px;}
+  #claim .ci-sum-main{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:3px 6px;flex:1;}
+  #claim .ci-status-badge{grid-column:1;grid-row:1;}
+  #claim .ci-name{grid-column:2;grid-row:1;font-size:16px;}
+  #claim .ci-sum-meta{grid-column:1 / -1;grid-row:2;}
+  #claim .ci-ins-sum{font-size:12.5px;}
+  #claim .ci-time{font-size:11.5px;}
+  #claim .ci-chev{width:24px;height:24px;font-size:15px;}
+  #claim .ci-detail{padding:4px 10px 11px;}
   #claim .claim-submit-info dt{width:64px;}
 }
 
@@ -582,6 +621,3 @@
   #claim .pdf-save-btn {width:auto;flex:none;min-width:190px}
 }
 
-/* ---------- 접수함 · 다중 보험사 접수 카드 (보험사별 PDF 버튼) ---------- */
-#claim .ci-pdf-row {display:flex;flex-wrap:wrap;gap:6px;width:100%}
-#claim .ci-pdf-row .ci-btn {flex:0 1 auto;min-width:120px}
