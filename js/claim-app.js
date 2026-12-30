@@ -2485,8 +2485,8 @@
     if(state.isAdmin){
       btn.hidden = false; pick.hidden = false; st.hidden = false; btn.disabled = false;
       if(!pick.options.length){
-        pick.innerHTML = '<option value="">기본 링크 (#claim · 고객이 담당 설계사 선택)</option>' +
-          AGENT_LIST.map(function(a){ return '<option value="' + a.key + '">' + esc(a.label) + ' 전용 (#claim?agent=' + a.key + ')</option>'; }).join('');
+        pick.innerHTML = '<option value="">기본 링크 (고객이 설계사 선택)</option>' +
+          AGENT_LIST.map(function(a){ return '<option value="' + a.key + '">' + esc(a.label) + ' 전용</option>'; }).join('');
       }
       pick.value = state.linkPick || '';
       st.classList.remove('err');
