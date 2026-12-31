@@ -13,8 +13,8 @@
 <meta property="og:title" content="프라임에셋 임현주지사 · 보험 정보 커뮤니티">
 <meta property="og:description" content="지점 설계사 4인이 직접 쓰는 보상·청구 정보. 작성자 배지에서 바로 상담 연결.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="css/style.css?v=20261231b">
-<link rel="stylesheet" href="css/claim.css?v=20261231b">
+<link rel="stylesheet" href="css/style.css?v=20261231c">
+<link rel="stylesheet" href="css/claim.css?v=20261231c">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B2035'/%3E%3Crect x='1' y='1' width='30' height='30' fill='none' stroke='%23C2A469'/%3E%3Ctext x='16' y='22' font-family='serif' font-size='16' fill='%23C2A469' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
 </head>
 <body>
@@ -820,7 +820,7 @@
   <section class="card" id="step1" aria-labelledby="h1-title">
     <p class="eyebrow">1단계 · 청구 유형과 보험사</p>
     <h2 class="sec-title" id="h1-title">어떤 일로 보험금을 청구하시나요?</h2>
-    <p class="sec-sub">청구 유형을 고르고, 청구할 보험사를 여러 곳 선택하세요. 손해보험 13 · 생명보험 19 · 기타 2곳, 모두 34곳이며 보험사별 청구 팩스번호가 함께 표시됩니다. 콜센터에서 1회용(가상) 팩스번호를 발급받는 곳은 선택하면 번호 입력 칸이 나타나며, 번호를 모르면 비워 두어도 됩니다.</p>
+    <p class="sec-sub">청구 유형을 하나 이상 고르고(여러 개 선택 가능), 청구할 보험사를 여러 곳 선택하세요. 손해보험 13 · 생명보험 19 · 기타 2곳, 모두 34곳이며 보험사별 청구 팩스번호가 함께 표시됩니다. 콜센터에서 1회용(가상) 팩스번호를 발급받는 곳은 선택하면 번호 입력 칸이 나타나며, 번호를 모르면 비워 두어도 됩니다.</p>
 
     <div class="agent-box" id="agentBox">
       <div class="agent-box-head">
@@ -837,7 +837,7 @@
       <p class="field-hint" id="agentHint">설계사님이 보내드린 전용 링크로 들어오시면 담당 설계사가 자동으로 정해집니다. 모르시면 [지정 없음]으로 두셔도 지사에서 확인합니다.</p>
     </div>
 
-    <div class="type-grid" id="typeGrid" role="group" aria-label="청구 유형">
+    <div class="type-grid" id="typeGrid" role="group" aria-label="청구 유형 (여러 개 선택 가능)">
       <button type="button" class="type-btn" data-type="disease" aria-pressed="true"><span class="lab">질병</span><span class="sub">아파서 진료</span></button>
       <button type="button" class="type-btn" data-type="injury" aria-pressed="false"><span class="lab">상해</span><span class="sub">다쳐서 진료</span></button>
       <button type="button" class="type-btn" data-type="auto" aria-pressed="false"><span class="lab">교통사고</span><span class="sub">운전자·교통 상해</span></button>
@@ -845,6 +845,7 @@
       <button type="button" class="type-btn" data-type="liability" aria-pressed="false"><span class="lab">배상·재물</span><span class="sub">부딪힘·파손</span></button>
       <button type="button" class="type-btn" data-type="pet" aria-pressed="false"><span class="lab">펫</span><span class="sub">반려동물 진료</span></button>
     </div>
+    <p class="type-hint" id="typeHint" role="status" aria-live="polite">여러 개 선택할 수 있어요 · 지금 선택: 질병</p>
 
     <div class="ins-head">
       <h3>보험사 선택 <span class="h3-sub">여러 곳 선택 가능</span></h3>
@@ -1309,16 +1310,16 @@
 
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
-<script src="js/demo-data.js?v=20261231b"></script>
+<script src="js/demo-data.js?v=20261231c"></script>
 <script src="js/dispute-data.js"></script>
-<script src="js/supabase-client.js?v=20261231b"></script>
+<script src="js/supabase-client.js?v=20261231c"></script>
 <script src="vendor/pdf-lib.min.js"></script>
 <script src="vendor/fontkit.umd.js"></script>
 <script src="vendor/pdf.min.js"></script>
-<script src="js/claim-forms-data.js?v=20261231b"></script>
-<script src="js/claim-pdf.js?v=20261231b"></script>
-<script src="js/claim-app.js?v=20261231b"></script>
-<script src="js/app.js?v=20261231b"></script>
+<script src="js/claim-forms-data.js?v=20261231c"></script>
+<script src="js/claim-pdf.js?v=20261231c"></script>
+<script src="js/claim-app.js?v=20261231c"></script>
+<script src="js/app.js?v=20261231c"></script>
 <!-- 간편청구 복구 안전장치 — 모바일 일시 네트워크 오류 등으로 claim-app.js가 실행되지 않아 보험사 목록이 비었으면
      캐시를 비껴 한 번 자동으로 다시 열고, 그래도 안 되면 새로고침 안내를 보여 줍니다. -->
 <script>

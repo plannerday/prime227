@@ -88,12 +88,33 @@
     var list = S.coverages || [];
     return list.indexOf(x) >= 0 || (x === '장해' && list.indexOf('후유장해') >= 0);
   }
+  /* 청구 유형(단일·중복 선택) → 공식 양식 사고유형 표기 목록
+     · 질병 → disease, 상해 → injury, 교통사고 → traffic, 치아 → disease(공식 양식에 치아 칸이 없어 질병으로)
+     · 배상·재물(liability)·펫(pet)은 사고유형(질병·상해·교통상해) 칸이 없어 빈 값으로 둠 */
+  var CLAIM_TYPE_TO_FORM = { disease: 'disease', injury: 'injury', auto: 'traffic', dental: 'disease', liability: '', pet: '' };
+  function claimTypeIdsOf(opts) {
+    var ids = [];
+    if (opts && Array.isArray(opts.claimTypes) && opts.claimTypes.length) ids = opts.claimTypes.slice();
+    else if (opts && opts.claimType) ids = [opts.claimType];
+    if (!ids.length) ids = ['disease'];
+    return ids;
+  }
+  function claimFormTypesOf(opts) {
+    var ids = claimTypeIdsOf(opts), out = [];
+    ids.forEach(function (id) {
+      var m = CLAIM_TYPE_TO_FORM.hasOwnProperty(id) ? CLAIM_TYPE_TO_FORM[id] : 'disease';
+      if (m && out.indexOf(m) < 0) out.push(m);
+    });
+    return out;
+  }
+
   function condOK(c, S) {
     if (!c) return true;
     for (var k in c) {
       if (!Object.prototype.hasOwnProperty.call(c, k)) continue;
       var v = c[k];
-      if (k === 'claim' && S.claim_type !== v) return false;
+      if (k === 'claim') { if ((S.claim_types || [S.claim_type]).indexOf(v) < 0) return false; continue; }
+      if (k === 'traffic' && ((S.claim_types || [S.claim_type]).indexOf('traffic') >= 0) !== !!v) return false;
       if (k === 'cv' && !covOn(v, S)) return false;
       if (k === 'cvAny' && !(v || []).some(function (x) { return covOn(x, S); })) return false;
       if (k === 'cvNone' && (v || []).some(function (x) { return covOn(x, S); })) return false;
@@ -103,7 +124,6 @@
       if (k === 'additional' && !!S.additional !== !!v) return false;
       if (k === 'other_ins' && !!S.other_ins !== !!v) return false;
       if (k === 'same' && !!S.contractor_same !== !!v) return false;
-      if (k === 'traffic' && (S.claim_type === 'traffic') !== !!v) return false;
       if (k === 'consent' && !(v === 'req' ? S.consent_req : S.consent_opt)) return false;
       if (k === 'idType' && S.id_type !== v) return false;
     }
@@ -275,7 +295,7 @@
 
   /* claim-app 상태(opts) → 설계사데이 S */
   function buildS(opts) {
-    var claimMap = { disease: 'disease', injury: 'injury', auto: 'traffic', dental: 'disease', liability: '', pet: '' };
+    var formTypes = claimFormTypesOf(opts);
     var signDate = /^\d{4}-\d{2}-\d{2}$/.test(opts.signDate || '') ? opts.signDate : todayISO();
     var accM = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(opts.accidentDate || ''));
     var rrnFront = String(opts.birth || '').replace(/\D/g, '').slice(0, 6);
@@ -301,7 +321,8 @@
     return {
       name: insuredName, job: '', rrn: rrnFront + rrnBack, phone: opts.phone || '', addr: '',
       contractor_same: !contractorDiff, cname: contractorDiff ? contractorName : '', crrn: contractorRrn,
-      claim_type: claimMap.hasOwnProperty(opts.claimType) ? claimMap[opts.claimType] : 'disease',
+      claim_type: formTypes[0] || '',
+      claim_types: formTypes,
       additional: false, other_ins: false,
       acc_y: accM ? accM[1] : '', acc_m: accM ? accM[2] : '', acc_d: accM ? accM[3] : '',
       place: txt(opts.accidentPlace), hospital: txt(opts.hospital), diagnosis: txt(opts.diagnosis), desc: txt(opts.accidentDesc),
@@ -356,8 +377,13 @@
     }
 
     var notes = [];
-    if (opts.claimType === 'dental') notes.push('치아 청구는 공식 양식의 사고유형 중 [질병]에 체크했습니다.');
-    if (opts.claimType === 'liability' || opts.claimType === 'pet') notes.push('공식 양식의 사고유형(상해·질병·교통상해)에 해당하는 칸이 없어 사고유형 표시는 비워 두었습니다.');
+    var typeIds = claimTypeIdsOf(opts);
+    var hasType = function (id) { return typeIds.indexOf(id) >= 0; };
+    if (hasType('dental')) notes.push('치아 청구는 공식 양식의 사고유형 중 [질병]에 체크했습니다.');
+    if (hasType('liability') || hasType('pet')) {
+      if (S.claim_types.length) notes.push('배상·재물·펫 유형은 공식 양식의 사고유형(상해·질병·교통상해)에 해당하는 칸이 없어 그 유형은 따로 표시하지 않았습니다.');
+      else notes.push('공식 양식의 사고유형(상해·질병·교통상해)에 해당하는 칸이 없어 사고유형 표시는 비워 두었습니다.');
+    }
     notes.push('청구 담보는 설계사데이 기본값(실손·입원·진단)으로 체크했습니다.');
     if (!hasSign) notes.push('자필 서명이 없어 서명 칸은 비워 두었습니다(출력 후 직접 서명).');
     if (S._minor) notes.push(S.legal_rep_name

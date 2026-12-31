@@ -129,12 +129,16 @@
 #claim .subbox .field-label {margin-top:12px}
 #claim .subbox .rrn-row #fContractorRrnBack {flex:1.15}
 #claim .type-grid {display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:18px}
-#claim .type-btn {min-height:64px;border:1.5px solid #D8CDB6;border-radius:12px;background:#fff;padding:9px 12px;
+#claim .type-btn {position:relative;min-height:64px;border:1.5px solid #D8CDB6;border-radius:12px;background:#fff;padding:9px 12px;
     text-align:left;display:flex;flex-direction:column;justify-content:center;gap:1px;}
 #claim .type-btn .lab {font-size:15.5px;font-weight:800;color:#152C42;line-height:1.3}
 #claim .type-btn .sub {font-size:12.5px;color:#64707E;line-height:1.3}
 #claim .type-btn[aria-pressed="true"] {border-color:#0B2035;background:#F6EFE1;box-shadow:inset 0 0 0 1px #0B2035}
 #claim .type-btn[aria-pressed="true"] .lab {color:#0B2035}
+/* 중복 선택 — 켜진 버튼마다 체크 배지(한눈에 여러 개 선택 구분) */
+#claim .type-btn[aria-pressed="true"]::after {content:'✓';position:absolute;top:7px;right:8px;width:19px;height:19px;border-radius:50%;background:#0B2035;color:#F6EAD0;font-size:11.5px;font-weight:800;line-height:19px;text-align:center;pointer-events:none}
+#claim .type-grid {margin-bottom:8px}
+#claim .type-hint {margin:0 0 16px;font-size:12.5px;font-weight:700;color:#8A6A31;line-height:1.45}
 #claim .ins-head {display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 8px}
 #claim .ins-head h3 {font-size:15.5px;font-weight:800;margin:0;color:#152C42}
 #claim .h3-sub {font-size:12px;font-weight:600;color:#64707E;margin-left:4px}

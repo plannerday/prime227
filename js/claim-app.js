@@ -56,7 +56,8 @@
           query: '', expandedId: null,
           faxId: null, faxBusy: false, faxPages: {}, faxResult: {} },
     step: 1,
-    claimType: 'disease',
+    claimTypes: ['disease'],   // 1단계 청구 유형 — 중복 선택 가능(최소 1개 유지, CLAIM_TYPES 순서)
+    claimType: 'disease',      // 대표 유형(첫 번째 선택) — 기존 코드·호환용
     insurers: new Set(),
     insCat: 'all',      // 1단계 보험사 분류 필터 (all / 손해보험 / 생명보험 / 기타)
     minor: false,
@@ -142,7 +143,34 @@
   }
   function clearMsg(id){ var el = $(id); if(el){ el.hidden = true; el.textContent = ''; } }
 
-  function getClaimType(){ return CLAIM_TYPES.find(function(t){ return t.id === state.claimType; }) || CLAIM_TYPES[0]; }
+  /* 선택한 청구 유형 목록 — CLAIM_TYPES 순서대로, 항상 최소 1개 */
+  function selectedClaimTypeList(){
+    var list = CLAIM_TYPES.filter(function(t){ return state.claimTypes.indexOf(t.id) >= 0; });
+    return list.length ? list : [CLAIM_TYPES[0]];
+  }
+  function getClaimType(){ return selectedClaimTypeList()[0]; }
+  /* 화면 표시용 — 1개면 '질병 · 아파서 진료', 여러 개면 '질병 · 상해 · 교통사고' */
+  function claimTypeText(){
+    var list = selectedClaimTypeList();
+    return list.length === 1 ? (list[0].label + ' · ' + list[0].sub) : list.map(function(t){ return t.label; }).join(' · ');
+  }
+  /* 청구함 저장용(claim_type text) — 단일 선택은 기존 서식 그대로, 중복 선택은 라벨 연결(60자 제한에 맞춤) */
+  function claimTypeStored(){ return claimTypeText().slice(0, 60); }
+  /* 요약 이미지용 — 1개면 '질병 (아파서 진료)', 여러 개면 라벨 연결 */
+  function claimTypeSummary(){
+    var list = selectedClaimTypeList();
+    return list.length === 1 ? (list[0].label + ' (' + list[0].sub + ')') : list.map(function(t){ return t.label; }).join(' · ');
+  }
+  /* 선택 상태를 버튼(aria-pressed)·안내 문구에 반영 */
+  function syncTypeUi(){
+    var on = state.claimTypes;
+    qsa('.type-btn').forEach(function(x){
+      x.setAttribute('aria-pressed', on.indexOf(x.dataset.type) >= 0 ? 'true' : 'false');
+    });
+    state.claimType = getClaimType().id;
+    var hint = $('typeHint');
+    if(hint) hint.textContent = '여러 개 선택할 수 있어요 · 지금 선택: ' + selectedClaimTypeList().map(function(t){ return t.label; }).join(' · ');
+  }
   function selectedInsurers(){ return INSURERS.filter(function(i){ return state.insurers.has(i.id); }); }
   function variableFaxInsurers(){ return selectedInsurers().filter(function(i){ return i.variableFax && !i.noFax; }); }
   function faxOf(ins){ if(ins.noFax) return ''; return ins.variableFax ? String(state.varFax[ins.id] || '').trim() : ins.fax; }
@@ -337,10 +365,24 @@
   /* ------------------------------------------------------------------ */
   qsa('.type-btn').forEach(function(b){
     b.addEventListener('click', function(){
-      state.claimType = b.dataset.type;
-      qsa('.type-btn').forEach(function(x){
-        x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
-      });
+      var id = b.dataset.type;
+      if(!CLAIM_TYPES.some(function(t){ return t.id === id; })) return;
+      var at = state.claimTypes.indexOf(id);
+      if(at >= 0){
+        /* 마지막 1개는 해제할 수 없게 막고 안내 */
+        if(state.claimTypes.length <= 1){
+          var msg = '청구 유형은 한 가지 이상 선택해야 합니다. 다른 유형을 먼저 고른 뒤 해제해 주세요.';
+          setMsg('msg1', msg, 'info');
+          toast(msg);
+          return;
+        }
+        state.claimTypes.splice(at, 1);
+      } else {
+        state.claimTypes.push(id);
+      }
+      /* 항상 CLAIM_TYPES 순서로 정리해 표시·저장 순서를 같게 유지 */
+      state.claimTypes = CLAIM_TYPES.filter(function(t){ return state.claimTypes.indexOf(t.id) >= 0; }).map(function(t){ return t.id; });
+      syncTypeUi();
       clearMsg('msg1');
       if(state.step === 4) renderStep4();
     });
@@ -1389,6 +1431,7 @@
       $('claimSubmitDoneTitle').textContent = '접수가 완료되었습니다. 담당 설계사 확인 후 진행됩니다.';
       var rows = [];
       rows.push('접수 담당: ' + esc(it.agent_name || agentLabel(state.agentKey)));
+      rows.push('청구 유형: ' + esc(it.claim_type || claimTypeStored()));
       rows.push('보험사: ' + esc(it.insurer_names || '-'));
       if(it.files && it.files.length > 1){
         rows.push('보낸 파일: 보험사별 공식 청구서 PDF ' + it.files.length + '개 (총 ' + (it.pages || 0) + '쪽)');
@@ -1402,9 +1445,9 @@
       return;
     }
     updateSubmitTarget();
-    var sel = selectedInsurers(), type = getClaimType();
+    var sel = selectedInsurers();
     $('claimSubmitInsurers').textContent = sel.length ? sel.map(function(i){ return i.name; }).join(', ') : '-';
-    $('claimSubmitType').textContent = type.label + ' · ' + type.sub;
+    $('claimSubmitType').textContent = claimTypeText();
     $('claimSubmitFile').textContent = sel.length
       ? '보험사별 공식 청구서 PDF ' + sel.length + '개 (각 ' + (state.files.length ? '공식 양식 + 첨부 ' + state.files.length + '건' : '공식 양식') + ' · 총 ' + totalPages() + '쪽)'
       : '-';
@@ -1448,7 +1491,7 @@
       return;
     }
     var a = agentByKey(state.agentKey);
-    var type = getClaimType();
+    var claimType = claimTypeStored();
     var btn = $('btnSubmitClaim');
     state.submitting = true;
     if(btn){ btn.disabled = true; btn.textContent = '접수 중…'; }
@@ -1463,7 +1506,7 @@
         agent_name: a ? a.label : '지정 없음 (지사 공통)',
         applicant_name: state.fields.name,
         insurer_names: sel.map(function(i){ return i.name; }).join(', '),
-        claim_type: type.label + ' · ' + type.sub,
+        claim_type: claimType,
         files: files.map(function(f){ return { insurer: f.insurer, blob: f.blob, pdf_name: f.fileName }; })
       });
       state.submittedItem = {
@@ -1471,7 +1514,7 @@
         created_at: (item && item.created_at) || new Date().toISOString(),
         agent_name: a ? a.label : '지정 없음 (지사 공통)',
         insurer_names: sel.map(function(i){ return i.name; }).join(', '),
-        claim_type: type.label + ' · ' + type.sub,
+        claim_type: claimType,
         pdf_name: files.length > 1 ? ('보험사별 공식 청구서 PDF ' + files.length + '개') : files[0].fileName,
         pdf_size: totalSize,
         pages: totalPgs,
@@ -1506,7 +1549,6 @@
 
   function renderStep4A(){
     var sel = selectedInsurers();
-    var type = getClaimType();
     $('sumLine').textContent = '보험사 ' + sel.length + '곳 · 공식 청구서 PDF ' + sel.length + '개 · 첨부 서류 ' + state.files.length + '건';
 
     var hasSig = state.signature === true;
@@ -1542,7 +1584,7 @@
         '</div>' +
         '<p class="sheet-title">보험금 청구서 · ' + esc(ins.name) + ' 공식 양식 PDF (' + esc(String(pagesPerInsurer(ins))) + '쪽)</p>' +
         '<dl>' +
-          '<dt>청구 유형</dt><dd>' + esc(type.label) + ' · ' + esc(type.sub) + '</dd>' +
+          '<dt>청구 유형</dt><dd>' + esc(claimTypeText()) + '</dd>' +
           '<dt>신청인</dt><dd>' + esc(state.fields.name) + ' (' + esc(state.fields.birth) + '-*******)</dd>' +
           extraRows +
           '<dt>연락처</dt><dd>' + esc(state.fields.phone) + '</dd>' +
@@ -1685,7 +1727,7 @@
     var FONT = '"Pretendard", "Noto Sans CJK KR", "Noto Sans KR", sans-serif';
     var W = 1080, PAD = 72, CW = W - 2 * PAD;
     var sel = selectedInsurers();
-    var type = getClaimType();
+    var typeLabels = selectedClaimTypeList().map(function(t){ return t.label; }).join(' · ');
 
     g.fillStyle = '#ffffff';
     g.fillRect(0, 0, W, canvasH || 3600);
@@ -1714,7 +1756,7 @@
 
     // 신청 정보 박스
     var infoRows = [
-      ['청구 유형', type.label + ' (' + type.sub + ')'],
+      ['청구 유형', claimTypeSummary()],
       ['신청인', (state.fields.name || '-') + ' (' + (state.fields.birth || '-') + '-*******)'],
       ['연락처', state.fields.phone || '-'],
       ['환급 계좌', bankAccountLine()]
@@ -1785,7 +1827,7 @@
       g.fillText(ins.name, PAD + 76, y + 46);
       g.fillStyle = '#5b687c';
       g.font = '600 20px ' + FONT;
-      g.fillText('보험금 청구서 1장 · ' + type.label + (ins.variableFax ? ' · 1회용 팩스' : ''), PAD + 76, y + 82);
+      g.fillText('보험금 청구서 1장 · ' + typeLabels + (ins.variableFax ? ' · 1회용 팩스' : ''), PAD + 76, y + 82);
 
       g.textAlign = 'right';
       g.fillStyle = '#1740a8';
@@ -1949,7 +1991,7 @@
     try { sig = sigCanvas.toDataURL('image/png'); } catch(e) { sig = ''; }
     try { benSig = hasBeneficiarySig() ? benSigCanvas.toDataURL('image/png') : ''; } catch(e) { benSig = ''; }
     return hashStr(JSON.stringify([
-      state.claimType, f.name, f.birth, f.rrnBack, f.phone, f.bank, f.account,
+      selectedClaimTypeList().map(function(t){ return t.id; }).join('+'), f.name, f.birth, f.rrnBack, f.phone, f.bank, f.account,
       f.accidentDate, f.accidentPlace, f.accidentDesc, f.hospital, f.diagnosis,
       state.minor, f.legalRepName, f.legalRelation,
       state.partiesDifferent, f.contractorName, f.contractorBirth, f.contractorRrnBack, f.beneficiaryName, f.holderName,
@@ -2026,6 +2068,7 @@
           name: f.name, birth: f.birth, rrnBack: f.rrnBack, phone: f.phone, bank: f.bank, account: f.account,
           accidentDate: f.accidentDate, accidentPlace: f.accidentPlace, accidentDesc: f.accidentDesc,
           hospital: f.hospital, diagnosis: f.diagnosis, claimType: state.claimType,
+          claimTypes: selectedClaimTypeList().map(function(t){ return t.id; }),
           minor: state.minor, legalRepName: f.legalRepName, legalRelation: f.legalRelation,
           partiesDifferent: state.partiesDifferent, contractorName: f.contractorName, contractorBirth: f.contractorBirth,
           contractorRrnBack: f.contractorRrnBack, beneficiaryName: f.beneficiaryName, holderName: f.holderName,
@@ -2478,10 +2521,8 @@
   /* 예시 데이터 채우기                                                  */
   /* ------------------------------------------------------------------ */
   function fillExample(){
-    state.claimType = 'disease';
-    qsa('.type-btn').forEach(function(b){
-      b.setAttribute('aria-pressed', b.dataset.type === 'disease' ? 'true' : 'false');
-    });
+    state.claimTypes = ['disease'];
+    syncTypeUi();
 
     state.insurers = new Set(['samsungfire','hyundai','db']);
     state.insCat = 'all';
@@ -3363,6 +3404,7 @@
     console.error('[claim] 보험사 목록 초기화 실패', err);
   }
   try {
+    syncTypeUi();
     setAgentParam('');
     setStaff(false);
     paintSigBlank();
