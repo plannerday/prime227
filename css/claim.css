@@ -3,7 +3,9 @@
    · 모든 규칙을 #claim 안으로 격리하고, 네이비(#0B2035)·골드(#C2A469) 톤으로 변환
    · 원본: work/claim-demo-repo/index.html  (다시 만들려면 work/build-prime227-claim.py)
    ===================================================================== */
-#claim, #claim *, #claim *::before, #claim *::after{all:revert;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+/* svg 내부는 all:revert 대상에서 제외 — revert가 SVG 도형 속성(d·cx·cy·r·stroke·fill)까지 초기화해
+   인라인 아이콘(검색 돋보기·안내 ⓘ·링크 복사 등)이 통째로 사라지던 문제 방지 (2026-12-31) */
+#claim, #claim *:not(svg):not(svg *), #claim *::before, #claim *::after{all:revert;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
 #claim[hidden]{display:none !important;}
 #claim {
   display:block;
@@ -139,7 +141,7 @@
 #claim .ins-count {font-size:13px;font-weight:800;color:#8A6A31;background:#F6EFE1;border-radius:999px;padding:3px 10px;white-space:nowrap}
 #claim .search-wrap {position:relative;margin-bottom:8px}
 #claim .input-search {padding-left:38px}
-#claim .search-ico {position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#6E7A88;pointer-events:none}
+#claim .search-ico {position:absolute;left:12px;top:50%;transform:translateY(-50%);width:18px;height:18px;color:#6E7A88;pointer-events:none;z-index:2}
 #claim .ins-list {display:flex;flex-direction:column;gap:7px}
 #claim .ins-btn {width:100%;min-width:0;min-height:56px;border:1.5px solid #D8CDB6;border-radius:11px;background:#fff;
     padding:8px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;}
@@ -580,6 +582,10 @@
 
 #claim .attach-preview-acts{display:flex;gap:6px;flex:none;}
 #claim .attach-empty-note{margin:10px 0 0;padding:10px 12px;border:1px dashed #D9C08A;border-radius:10px;background:#FBF4E4;color:#6E5320;font-size:12.5px;font-weight:700;line-height:1.5;}
+/* 간편청구 스크립트를 불러오지 못했을 때 보여 주는 복구 안내 */
+#claim .claim-load-error{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 12px;padding:12px 14px;border:1.5px solid #D9C08A;border-radius:12px;background:#FBF4E4;color:#6E5320;font-size:13.5px;font-weight:700;line-height:1.5;}
+#claim .claim-load-error strong{font-weight:800;color:#6E5320;}
+#claim .claim-load-error button{min-height:40px;padding:0 14px;border:1px solid #0B2035;border-radius:8px;background:#0B2035;color:#F8F1E2;font-size:13px;font-weight:800;}
 @media (max-width:420px){
   #claim .attach-preview-item{flex-wrap:wrap;}
   #claim .attach-preview-acts{width:100%;}

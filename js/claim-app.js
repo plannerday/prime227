@@ -2,6 +2,9 @@
 (function(){
   'use strict';
 
+  /* 이미 초기화됐으면 다시 실행하지 않습니다(스크립트 재로드·캐시 복구 상황 대비) */
+  if (window.PRIME_CLAIM) return;
+
   /* ------------------------------------------------------------------ */
   /* 데이터                                                              */
   /* ------------------------------------------------------------------ */
@@ -76,6 +79,8 @@
   function $(id){ return document.getElementById(id); }
   function qsa(sel){ return ROOT ? Array.prototype.slice.call(ROOT.querySelectorAll(sel)) : []; }
   function qs(sel){ return ROOT ? ROOT.querySelector(sel) : null; }
+  /* 요소가 없어도(예: 구 HTML 캐시와 새 스크립트가 섞여도) 스크립트 전체가 죽지 않게 바인딩을 건너뜁니다 */
+  function on(id, ev, fn){ var el = $(id); if(el) el.addEventListener(ev, fn); return el; }
   function esc(s){
     return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
       return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
@@ -121,6 +126,7 @@
   var toastTimer = null;
   function toast(msg){
     var t = $('toast');
+    if(!t) return;
     t.textContent = msg;
     t.classList.add('show');
     clearTimeout(toastTimer);
@@ -129,6 +135,7 @@
 
   function setMsg(id, text, kind){
     var el = $(id);
+    if(!el) return;
     el.textContent = text;
     el.className = 'step-msg' + (kind === 'err' ? ' err' : kind === 'info' ? ' info' : '');
     el.hidden = false;
@@ -370,7 +377,7 @@
     clearMsg('submitStatus');
     syncAgentUi();
   }
-  $('agentSelect').addEventListener('change', function(){
+  on('agentSelect', 'change', function(){
     if(state.agentLocked) return;
     state.agentKey = agentByKey(this.value) ? this.value : '';
     clearMsg('submitStatus');
@@ -414,6 +421,7 @@
   function renderInsurers(){
     var q = ($('insSearch') ? ($('insSearch').value || '') : '').trim().toLowerCase().replace(/\s+/g, '');
     var list = $('insList');
+    if(!list) return;
     list.innerHTML = '';
     var base = INSURERS.filter(function(i){
       if(state.insCat !== 'all' && i.group !== state.insCat) return false;
@@ -459,6 +467,7 @@
 
   function renderVarFaxPanel(){
     var panel = $('varFaxPanel');
+    if(!panel) return;
     var vars = variableFaxInsurers();
     var noFaxSel = selectedInsurers().filter(function(i){ return i.noFax; });
     if(vars.length === 0 && noFaxSel.length === 0){
@@ -493,7 +502,8 @@
   }
 
   function updateInsCount(){
-    $('insCount').textContent = state.insurers.size + '곳 선택';
+    var c = $('insCount');
+    if(c) c.textContent = state.insurers.size + '곳 선택';
     if(state.step === 1){ refreshStepper(); }
   }
 
@@ -510,11 +520,11 @@
     if(state.step === 4) renderStep4();
   }
 
-  $('insSearch').addEventListener('input', function(){
+  on('insSearch', 'input', function(){
     renderInsurers();
   });
 
-  $('next1').addEventListener('click', function(){
+  on('next1', 'click', function(){
     if(validateStep(1)) setStep(2);
   });
 
@@ -527,6 +537,7 @@
                    contractorRrnBack:'fContractorRrnBack', beneficiaryName:'fBenefName', holderName:'fHolderName' };
   Object.keys(fieldMap).forEach(function(k){
     var el = $(fieldMap[k]);
+    if(!el) return;
     el.addEventListener('input', function(){
       if(k === 'contractorBirth' || k === 'contractorRrnBack'){
         var d = digits(el.value);
@@ -552,7 +563,8 @@
   }
   function setAccPlace(val){
     var v = String(val || '').trim();
-    $('fAccPlace').value = v;
+    var el = $('fAccPlace');
+    if(el) el.value = v;
     state.fields.accidentPlace = v;
     syncAccPlaceChips();
     clearMsg('msg2');
@@ -570,14 +582,14 @@
   /* 법정대리인(미성년자)·계약자/수익자 다름 토글 */
   function syncSpecialUi(){
     var minor = !!state.minor, diff = !!state.partiesDifferent;
-    $('minorBox').hidden = !minor;
-    $('partiesBox').hidden = !diff;
+    if($('minorBox')) $('minorBox').hidden = !minor;
+    if($('partiesBox')) $('partiesBox').hidden = !diff;
     qsa('.checkline').forEach(function(l){
       var cb = l.querySelector('input[type="checkbox"]');
       l.classList.toggle('on', !!(cb && cb.checked));
     });
-    $('sigLabel').innerHTML = (minor ? '법정대리인 자필 서명' : '자필 서명') + ' <small>선택 · 비워두면 출력 후 직접 서명</small>';
-    $('sigPh').textContent = minor ? '법정대리인 서명 (선택 — 비워두고 출력 후 직접 서명해도 됩니다)' : '여기에 손가락으로 서명해 주세요 (선택 — 비워두면 출력 후 직접 서명)';
+    if($('sigLabel')) $('sigLabel').innerHTML = (minor ? '법정대리인 자필 서명' : '자필 서명') + ' <small>선택 · 비워두면 출력 후 직접 서명</small>';
+    if($('sigPh')) $('sigPh').textContent = minor ? '법정대리인 서명 (선택 — 비워두고 출력 후 직접 서명해도 됩니다)' : '여기에 손가락으로 서명해 주세요 (선택 — 비워두면 출력 후 직접 서명)';
     var benReq = beneficiarySigRequired();
     var hint = $('sigModeHint');
     if(hint){
@@ -590,19 +602,19 @@
       st.textContent = state.signature ? (minor ? '법정대리인 서명이 입력되었습니다' : '서명이 입력되었습니다') : '서명 없음 — 비워두고 출력 후 직접 서명할 수 있습니다';
       st.classList.toggle('ok', !!state.signature);
     }
-    $('benSigBlock').hidden = !benReq;
-    $('benSigPh').hidden = !!state.beneficiarySignature;
-    $('benSigWrap').classList.toggle('has-sig', !!state.beneficiarySignature);
+    if($('benSigBlock')) $('benSigBlock').hidden = !benReq;
+    if($('benSigPh')) $('benSigPh').hidden = !!state.beneficiarySignature;
+    if($('benSigWrap')) $('benSigWrap').classList.toggle('has-sig', !!state.beneficiarySignature);
     var bst = $('benSigStatus');
     if(bst){
       bst.textContent = state.beneficiarySignature ? '보험수익자 서명이 입력되었습니다' : '보험수익자 서명 없음 — 비워두면 빈칸으로 인쇄됩니다';
       bst.classList.toggle('ok', !!state.beneficiarySignature);
     }
-    $('docGuide').classList.toggle('minor-on', minor);
-    $('docMinor').hidden = !minor;
+    if($('docGuide')) $('docGuide').classList.toggle('minor-on', minor);
+    if($('docMinor')) $('docMinor').hidden = !minor;
   }
 
-  $('chkMinor').addEventListener('change', function(){
+  on('chkMinor', 'change', function(){
     state.minor = $('chkMinor').checked;
     if(state.minor){
       if(!$('fLegalRel').value) $('fLegalRel').value = '부';
@@ -613,12 +625,12 @@
     refreshStepper();
     if(state.minor) $('fLegalName').focus();
   });
-  $('fLegalRel').addEventListener('change', function(){
+  on('fLegalRel', 'change', function(){
     state.fields.legalRelation = $('fLegalRel').value;
     clearMsg('msg2');
     refreshStepper();
   });
-  $('chkParties').addEventListener('change', function(){
+  on('chkParties', 'change', function(){
     state.partiesDifferent = $('chkParties').checked;
     syncSpecialUi();
     clearMsg('msg2');
@@ -637,13 +649,13 @@
       state.fields.bank = sel.value;
     }
   }
-  $('fBank').addEventListener('change', function(){
+  on('fBank', 'change', function(){
     syncBankFromUi();
     clearMsg('msg2');
     refreshStepper();
     if($('fBank').value === '__direct__'){ $('fBankCustom').focus(); }
   });
-  $('fBankCustom').addEventListener('input', function(){
+  on('fBankCustom', 'input', function(){
     if($('fBank').value === '__direct__'){
       state.fields.bank = $('fBankCustom').value.trim();
     }
@@ -701,7 +713,7 @@
     return { ctx: ctx, blank: blank };
   }
 
-  var sigPad = setupPad(sigCanvas, function(){ if(!state.signature){ setSignedUI(true); } });
+  var sigPad = sigCanvas ? setupPad(sigCanvas, function(){ if(!state.signature){ setSignedUI(true); } }) : { ctx: null, blank: function(){} };
   var sigCtx = sigPad.ctx;
 
   function paintSigBlank(){
@@ -721,7 +733,7 @@
     setSignedUI(false);
   }
 
-  var benSigPad = setupPad(benSigCanvas, function(){ if(!state.beneficiarySignature){ setBenSignedUI(true); } });
+  var benSigPad = benSigCanvas ? setupPad(benSigCanvas, function(){ if(!state.beneficiarySignature){ setBenSignedUI(true); } }) : { ctx: null, blank: function(){} };
 
   function paintBenSigBlank(){
     benSigPad.blank();
@@ -740,12 +752,12 @@
     setBenSignedUI(false);
   }
 
-  $('btnSigClear').addEventListener('click', function(){
+  on('btnSigClear', 'click', function(){
     resetSigCanvas();
     clearMsg('msg2');
   });
 
-  $('btnBenSigClear').addEventListener('click', function(){
+  on('btnBenSigClear', 'click', function(){
     resetBenSigCanvas();
     clearMsg('msg2');
   });
@@ -800,8 +812,8 @@
     clearMsg('msg2');
   }
 
-  $('prev2').addEventListener('click', function(){ setStep(1); });
-  $('next2').addEventListener('click', function(){ if(validateStep(2)) setStep(3); });
+  on('prev2', 'click', function(){ setStep(1); });
+  on('next2', 'click', function(){ if(validateStep(2)) setStep(3); });
 
   /* ------------------------------------------------------------------ */
   /* 3단계 : 서류 첨부                                                   */
@@ -1097,7 +1109,7 @@
     });
   }
 
-  $('fileInput').addEventListener('change', function(e){
+  on('fileInput', 'change', function(e){
     var picked = Array.prototype.slice.call(e.target.files || []);
     var kindSel = $('fileKind');
     var pickKind = kindSel ? kindSel.value : 'doc';
@@ -1299,10 +1311,10 @@
     }
   }
 
-  $('btnSample').addEventListener('click', function(){ addSampleReceipt(false); });
+  on('btnSample', 'click', function(){ addSampleReceipt(false); });
 
-  $('prev3').addEventListener('click', function(){ setStep(2); });
-  $('next3').addEventListener('click', function(){ if(validateStep(3)) setStep(4); });
+  on('prev3', 'click', function(){ setStep(2); });
+  on('next3', 'click', function(){ if(validateStep(3)) setStep(4); });
 
   /* ------------------------------------------------------------------ */
   /* 4단계 공통                                                          */
@@ -1402,7 +1414,7 @@
     if(btn && !state.submitting){ btn.disabled = false; btn.textContent = '지사 담당 설계사에게 접수하기'; }
   }
 
-  $('claimSubmitConsent').addEventListener('change', function(){
+  on('claimSubmitConsent', 'change', function(){
     state.submitConsent = this.checked;
     clearMsg('submitStatus');
   });
@@ -1490,7 +1502,7 @@
       var cb3 = $('claimSubmitConsent'); if(cb3) cb3.disabled = false;
     }
   }
-  $('btnSubmitClaim').addEventListener('click', function(){ submitClaimToBranch(); });
+  on('btnSubmitClaim', 'click', function(){ submitClaimToBranch(); });
 
   function renderStep4A(){
     var sel = selectedInsurers();
@@ -2218,12 +2230,12 @@
     }
   }
 
-  $('officialPdfList').addEventListener('click', function(e){
+  on('officialPdfList', 'click', function(e){
     var b = e.target.closest ? e.target.closest('[data-save-pdf]') : null;
     if(!b || b.disabled) return;
     saveInsurerPdf(b.getAttribute('data-save-pdf'));
   });
-  $('btnSaveAllPdf').addEventListener('click', function(){ saveAllPdfs(); });
+  on('btnSaveAllPdf', 'click', function(){ saveAllPdfs(); });
 
   /* 선택한 보험사를 순서대로 한 파일에 합쳐 1개 통합 PDF 로 저장 */
   async function saveMergedPdf(){
@@ -2278,7 +2290,7 @@
       renderPdfList();
     }
   }
-  $('btnSaveMergedPdf').addEventListener('click', function(){ saveMergedPdf(); });
+  on('btnSaveMergedPdf', 'click', function(){ saveMergedPdf(); });
 
   function downloadBlob(blob, fileName){
     var url = URL.createObjectURL(blob);
@@ -2325,7 +2337,7 @@
     };
   }
 
-  $('btnDeliver').addEventListener('click', async function(){
+  on('btnDeliver', 'click', async function(){
     if(shareBusy) return;
     shareBusy = true;
     var btn = $('btnDeliver');
@@ -2369,7 +2381,7 @@
   /* ------------------------------------------------------------------ */
   /* 자동 팩스(준비중) : 순차 팩스 발송 시뮬레이션                               */
   /* ------------------------------------------------------------------ */
-  $('consentBox').addEventListener('change', function(){
+  on('consentBox', 'change', function(){
     state.consent = $('consentBox').checked;
     clearMsg('msgB');
     updateSendButton();
@@ -2419,9 +2431,9 @@
     setMsg('msgB', '총 ' + sel.length + '건 접수완료 · 총 ' + sendPages + '장 · 예상 발송비 ' + sendCost.toLocaleString('ko-KR') + '원 (1장당 약 50원). 회신·보완 팩스는 사무실 복합기(055-XXX-XXXX)로 수신됩니다.', 'ok');
   }
 
-  $('btnSendFax').addEventListener('click', function(){ startSend(); });
+  on('btnSendFax', 'click', function(){ startSend(); });
 
-  $('prev4').addEventListener('click', function(){ setStep(3); });
+  on('prev4', 'click', function(){ setStep(3); });
 
   /* ------------------------------------------------------------------ */
   /* PDF 저장(무료) / 자동 팩스(준비중) / 📥 접수된 청구함 모드 전환 */
@@ -2515,7 +2527,7 @@
     setStep(4);
     toast('예시 데이터를 채웠습니다. 4단계에서 바로 확인하실 수 있습니다.');
   }
-  $('btnFill').addEventListener('click', fillExample);
+  on('btnFill', 'click', fillExample);
 
   /* ------------------------------------------------------------------ */
   /* 직원 전용 — 내 전용 청구 링크 복사                                  */
@@ -2596,8 +2608,8 @@
     }, 2800);
     toast(ok ? '내 전용 청구 링크를 복사했습니다.' : '링크를 복사하지 못했습니다.', ok ? 'ok' : 'err');
   }
-  $('claimMyLinkCopy').addEventListener('click', copyMyClaimLink);
-  $('claimMyLinkPick').addEventListener('change', function(){
+  on('claimMyLinkCopy', 'click', copyMyClaimLink);
+  on('claimMyLinkPick', 'change', function(){
     state.linkPick = this.value || '';
     syncMyLinkUi();
   });
@@ -3266,7 +3278,7 @@
     notifyClaimPending();
   }
 
-  $('claimInbox').addEventListener('click', function(e){
+  on('claimInbox', 'click', function(e){
     if(!state.staff) return;
     var t = e.target;
     var b;
@@ -3292,13 +3304,13 @@
   });
 
   /* 검색 입력 — 결과 영역(#ciResults)·건수만 부분 갱신해 포커스와 한글 IME 조합이 끊기지 않게 합니다 */
-  $('claimInbox').addEventListener('input', function(e){
+  on('claimInbox', 'input', function(e){
     if(e.target && e.target.id === 'ciSearch'){
       state.ci.query = e.target.value;
       updateClaimInboxResults();
     }
   });
-  $('claimInbox').addEventListener('keydown', function(e){
+  on('claimInbox', 'keydown', function(e){
     if(e.target && e.target.id === 'ciSearch' && e.key === 'Escape' && state.ci.query){
       e.preventDefault();
       clearInboxSearch(true);
@@ -3342,25 +3354,33 @@
       else if(state.step === 4){ renderStep4(); }
     }
   }
+  /* 초기화 — 보험사 목록을 가장 먼저 그립니다. 뒤 단계에서 일부 요소가 없어 오류가 나도
+     목록·검색은 그대로 살아 있게 단계별로 try/catch로 감쌉니다. */
+  try {
+    renderInsCats();
+    renderInsurers();
+  } catch(err){
+    console.error('[claim] 보험사 목록 초기화 실패', err);
+  }
+  try {
+    setAgentParam('');
+    setStaff(false);
+    paintSigBlank();
+    paintBenSigBlank();
+    renderFileList();
+    syncSpecialUi();
+    setMode('1');
+    refreshStepper();
+  } catch(err){
+    console.error('[claim] 간편청구 초기화 일부 실패', err);
+  }
+
+  /* 초기화가 끝난 뒤 준비 완료 표시 — page 쪽 복구 스크립트가 이 값을 보고 정상/오류를 판단합니다 */
   window.PRIME_CLAIM = {
     setStaff: setStaff,
     setMode: setMode,
     setAgentParam: setAgentParam,
     getState: function(){ return state; }
   };
-
-  /* ------------------------------------------------------------------ */
-  /* 초기화                                                              */
-  /* ------------------------------------------------------------------ */
-  setAgentParam('');
-  setStaff(false);
-  paintSigBlank();
-  paintBenSigBlank();
-  renderInsCats();
-  renderInsurers();
-  renderFileList();
-  syncSpecialUi();
-  setMode('1');
-  refreshStepper();
 
 })();
