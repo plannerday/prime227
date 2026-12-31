@@ -282,7 +282,8 @@
     var rrnBack = String(opts.rrnBack || '').replace(/\D/g, '').slice(0, 7);
     var insuredName = txt(opts.name);
     var minor = !!opts.minor;
-    var legalName = minor ? (txt(opts.legalRepName) || txt(opts.beneficiaryName) || insuredName) : '';
+    /* 법정대리인 성명은 선택 — 비워두면 다른 이름으로 대신 채우지 않고 빈칸으로 둡니다. */
+    var legalName = minor ? txt(opts.legalRepName) : '';
     var partiesDiff = !!opts.partiesDifferent;
     var contractorName = txt(opts.contractorName);
     var contractorDiff = partiesDiff && !!contractorName && contractorName !== insuredName;
@@ -331,7 +332,7 @@
       if (opts.signPngBytes && opts.signPngBytes.length) signBytes = opts.signPngBytes;
       else if (opts.signatureDataUrl) signBytes = dataUrlToBytes(opts.signatureDataUrl);
     }
-    if (!signBytes || !signBytes.length) throw new Error('자필 서명이 없습니다.');
+    var hasSign = !!(signBytes && signBytes.length);
 
     var S = buildS(opts);
     var signDate = S.sign_date;
@@ -346,7 +347,7 @@
     pdf.registerFontkit(fontkit);
     var fontBytes = await getFontBytes();
     var font = await pdf.embedFont(fontBytes, { subset: false });
-    var sigImg = await pdf.embedPng(signBytes);
+    var sigImg = hasSign ? await pdf.embedPng(signBytes) : null;
     var benSigImg = null;
     if (opts.beneficiarySignatureDataUrl) {
       benSigImg = await pdf.embedPng(dataUrlToBytes(opts.beneficiarySignatureDataUrl));
@@ -358,7 +359,10 @@
     if (opts.claimType === 'dental') notes.push('치아 청구는 공식 양식의 사고유형 중 [질병]에 체크했습니다.');
     if (opts.claimType === 'liability' || opts.claimType === 'pet') notes.push('공식 양식의 사고유형(상해·질병·교통상해)에 해당하는 칸이 없어 사고유형 표시는 비워 두었습니다.');
     notes.push('청구 담보는 설계사데이 기본값(실손·입원·진단)으로 체크했습니다.');
-    if (S._minor) notes.push('법정대리인(성명)·(서명) 칸에는 ' + S.legal_rep_name + ' 성명과 서명을 찍었습니다.');
+    if (!hasSign) notes.push('자필 서명이 없어 서명 칸은 비워 두었습니다(출력 후 직접 서명).');
+    if (S._minor) notes.push(S.legal_rep_name
+      ? '법정대리인(성명)·(서명) 칸에는 ' + S.legal_rep_name + ' 성명과 서명을 찍었습니다.'
+      : '법정대리인 성명을 비워 두어 법정대리인(성명) 칸은 빈칸으로 두었습니다.');
     if (S._benefDiff) {
       notes.push(benSigImg
         ? '보험수익자(성명)·(서명) 칸에는 ' + txt(opts.beneficiaryName) + ' 성명과 보험수익자 자필 서명을 피보험자 서명과 따로 찍었습니다.'
