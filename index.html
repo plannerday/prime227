@@ -13,8 +13,8 @@
 <meta property="og:title" content="프라임에셋 임현주지사 · 보험 정보 커뮤니티">
 <meta property="og:description" content="지점 설계사 4인이 직접 쓰는 보상·청구 정보. 작성자 배지에서 바로 상담 연결.">
 <meta property="og:type" content="website">
-<link rel="stylesheet" href="css/style.css?v=20261231c">
-<link rel="stylesheet" href="css/claim.css?v=20261231c">
+<link rel="stylesheet" href="css/style.css?v=20261231d">
+<link rel="stylesheet" href="css/claim.css?v=20261231d">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B2035'/%3E%3Crect x='1' y='1' width='30' height='30' fill='none' stroke='%23C2A469'/%3E%3Ctext x='16' y='22' font-family='serif' font-size='16' fill='%23C2A469' text-anchor='middle'%3EP%3C/text%3E%3C/svg%3E">
 </head>
 <body>
@@ -847,6 +847,22 @@
     </div>
     <p class="type-hint" id="typeHint" role="status" aria-live="polite">여러 개 선택할 수 있어요 · 지금 선택: 질병</p>
 
+    <div class="cov-block" id="covBlock">
+      <div class="cov-head">
+        <h3 class="cov-title">청구 담보 <span class="cov-sub">선택 · 여러 개 가능</span></h3>
+        <p class="cov-hint" id="covHint" role="status" aria-live="polite">선택한 담보가 공식 청구서 담보 체크 항목에 찍혀요</p>
+      </div>
+      <div class="cov-grid" id="covGrid" role="group" aria-label="청구 담보 (여러 개 선택 가능)">
+        <button type="button" class="cov-btn" data-cov="실손" aria-pressed="true"><span class="lab">실손의료비</span></button>
+        <button type="button" class="cov-btn" data-cov="입원" aria-pressed="true"><span class="lab">입원일당</span></button>
+        <button type="button" class="cov-btn" data-cov="통원" aria-pressed="false"><span class="lab">통원</span></button>
+        <button type="button" class="cov-btn" data-cov="진단" aria-pressed="true"><span class="lab">진단비</span></button>
+        <button type="button" class="cov-btn" data-cov="수술" aria-pressed="false"><span class="lab">수술비</span></button>
+        <button type="button" class="cov-btn" data-cov="사망" aria-pressed="false"><span class="lab">사망</span></button>
+        <button type="button" class="cov-btn" data-cov="장해" aria-pressed="false"><span class="lab">후유장해</span></button>
+      </div>
+    </div>
+
     <div class="ins-head">
       <h3>보험사 선택 <span class="h3-sub">여러 곳 선택 가능</span></h3>
       <span class="ins-count" id="insCount">0곳 선택</span>
@@ -984,6 +1000,79 @@
 
       <label class="field-label" for="fDiagnosis">진단명 <small>선택</small></label>
       <input class="input" id="fDiagnosis" type="text" placeholder="예: 급성 인후염" maxlength="26" autocomplete="off">
+    </div>
+
+    <div class="form-sec" id="claimOptSec">
+      <h3 class="form-sec-title">청구 구분 · 추가 선택 <small style="font-weight:600;font-size:12.5px;color:#5b687c">선택 입력 · 비워도 다음 단계로 넘어갑니다</small></h3>
+      <p class="form-sec-sub">고르지 않으면 ‘최초 청구’·‘의료급여 아님’으로 처리합니다. 접혀 있는 항목은 기본값(오늘 날짜·공식 동의서 체크)으로 찍힙니다.</p>
+
+      <div class="pick-row">
+        <span class="pick-label" id="lblAdditional">접수 구분</span>
+        <div class="pick-chips" role="group" aria-labelledby="lblAdditional" id="additionalChips">
+          <button type="button" class="pick-chip" data-additional="false" aria-pressed="true">최초 청구</button>
+          <button type="button" class="pick-chip" data-additional="true" aria-pressed="false">동일사고 추가접수</button>
+        </div>
+      </div>
+
+      <div class="pick-row">
+        <span class="pick-label" id="lblMed">의료급여 수급권자</span>
+        <div class="pick-chips" role="group" aria-labelledby="lblMed" id="medChips">
+          <button type="button" class="pick-chip" data-med="false" aria-pressed="true">아니요</button>
+          <button type="button" class="pick-chip" data-med="true" aria-pressed="false">예</button>
+        </div>
+      </div>
+
+      <details class="opt-more" id="claimMore">
+        <summary>추가 입력 — 다른 보험사 계약 · 예금주 주민번호 · 신원확인증 · 작성일</summary>
+        <div class="opt-more-body">
+          <label class="checkline" for="chkOtherIns">
+            <input type="checkbox" id="chkOtherIns">
+            <span>다른 보험사에 같은 사고 계약이 있음 <span class="opt-note">KB손해보험 등 공식 서식의 ‘다른 보험사 계약사항’ 칸에 체크됩니다</span></span>
+          </label>
+
+          <label class="field-label" for="fHolderRrnFront">예금주 주민등록번호 <small>선택 · 비우면 피보험자 주민등록번호로 찍힙니다</small></label>
+          <div class="rrn-row">
+            <input class="input" id="fHolderRrnFront" type="text" inputmode="numeric" placeholder="앞 6자리" maxlength="6" autocomplete="off" aria-label="예금주 주민등록번호 앞 6자리">
+            <span class="rrn-dash" aria-hidden="true">-</span>
+            <input class="input" id="fHolderRrnBack" type="text" inputmode="numeric" placeholder="뒤 7자리" maxlength="7" autocomplete="off" aria-label="예금주 주민등록번호 뒤 7자리">
+          </div>
+
+          <label class="field-label" for="fSignDate">작성일 · 동의일 <small>선택 · 기본 오늘 날짜</small></label>
+          <input class="input" id="fSignDate" type="date" autocomplete="off">
+
+          <div class="opt-sub">
+            <span class="field-label" style="margin-top:0">신원확인증 <small>선택 · 신원확인증 칸이 있는 보험사 서식에만 찍힙니다</small></span>
+            <p class="field-hint" id="idNote">신원확인증 칸이 있는 보험사(삼성생명·농협생명 등 13곳) 서식에만 찍힙니다.</p>
+            <div class="pick-chips id-chips" role="group" aria-label="신원확인증 종류" id="idTypeChips">
+              <button type="button" class="pick-chip" data-idtype="" aria-pressed="true">선택 안 함</button>
+              <button type="button" class="pick-chip" data-idtype="주민등록증" aria-pressed="false">주민등록증</button>
+              <button type="button" class="pick-chip" data-idtype="운전면허증" aria-pressed="false">운전면허증</button>
+            </div>
+            <div id="idRegBox" hidden>
+              <label class="field-label" for="fIdIssue">주민등록증 발급일자</label>
+              <input class="input" id="fIdIssue" type="date" autocomplete="off">
+            </div>
+            <div id="idLicBox" hidden>
+              <label class="field-label" for="fIdLicNo">운전면허번호 <small>예: 11-22-333333-44</small></label>
+              <input class="input" id="fIdLicNo" type="text" inputmode="numeric" placeholder="11-22-333333-44" maxlength="16" autocomplete="off">
+              <label class="field-label" for="fIdLicSerial">일련번호 <small>선택 · 암호 일련번호</small></label>
+              <input class="input" id="fIdLicSerial" type="text" inputmode="numeric" placeholder="00-00-000000-00" maxlength="16" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="opt-sub">
+            <span class="field-label" style="margin-top:0">공식 동의서 체크 <small>기본 켜짐 · 끄면 해당 칸을 비워 둡니다</small></span>
+            <label class="checkline" for="chkConsentReq">
+              <input type="checkbox" id="chkConsentReq" checked>
+              <span>필수 동의서 항목 체크 <span class="opt-note">공식 서식의 [필수] 개인정보 동의·조회 동의 칸에 체크됩니다</span></span>
+            </label>
+            <label class="checkline" for="chkConsentOpt">
+              <input type="checkbox" id="chkConsentOpt" checked>
+              <span>[선택] 동의서 항목도 체크 <span class="opt-note">진료비 확인 동의 등 · 해당 항목이 있는 보험사(삼성화재·메트라이프 등 6곳) 서식에만</span></span>
+            </label>
+          </div>
+        </div>
+      </details>
     </div>
 
     <div class="field-label" id="sigLabel">자필 서명 <small>선택 · 비워두면 출력 후 직접 서명</small></div>
@@ -1124,6 +1213,8 @@
             <div><dt>담당 설계사</dt><dd id="claimSubmitTarget">-</dd></div>
             <div><dt>보험사</dt><dd id="claimSubmitInsurers">-</dd></div>
             <div><dt>청구 유형</dt><dd id="claimSubmitType">-</dd></div>
+            <div><dt>청구 담보</dt><dd id="claimSubmitCov">-</dd></div>
+            <div><dt>접수 구분</dt><dd id="claimSubmitKind">-</dd></div>
             <div><dt>보낼 파일</dt><dd id="claimSubmitFile">-</dd></div>
           </dl>
           <label class="consent" for="claimSubmitConsent">
@@ -1310,16 +1401,16 @@
 
 <div class="toast-wrap" id="toastWrap" aria-live="polite"></div>
 
-<script src="js/demo-data.js?v=20261231c"></script>
+<script src="js/demo-data.js?v=20261231d"></script>
 <script src="js/dispute-data.js"></script>
-<script src="js/supabase-client.js?v=20261231c"></script>
+<script src="js/supabase-client.js?v=20261231d"></script>
 <script src="vendor/pdf-lib.min.js"></script>
 <script src="vendor/fontkit.umd.js"></script>
 <script src="vendor/pdf.min.js"></script>
-<script src="js/claim-forms-data.js?v=20261231c"></script>
-<script src="js/claim-pdf.js?v=20261231c"></script>
-<script src="js/claim-app.js?v=20261231c"></script>
-<script src="js/app.js?v=20261231c"></script>
+<script src="js/claim-forms-data.js?v=20261231d"></script>
+<script src="js/claim-pdf.js?v=20261231d"></script>
+<script src="js/claim-app.js?v=20261231d"></script>
+<script src="js/app.js?v=20261231d"></script>
 <!-- 간편청구 복구 안전장치 — 모바일 일시 네트워크 오류 등으로 claim-app.js가 실행되지 않아 보험사 목록이 비었으면
      캐시를 비껴 한 번 자동으로 다시 열고, 그래도 안 되면 새로고침 안내를 보여 줍니다. -->
 <script>

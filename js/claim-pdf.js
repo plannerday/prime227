@@ -293,6 +293,21 @@
     return t + '…';
   }
 
+  /* 청구 담보 7종 — 설계사데이 기본값(실손·입원·진단). 화면에서 고른 값이 없으면(옵션 미전달) 기존과 같은 기본값을 씁니다.
+     배열이 빈 [] 로 오면 '선택 없음(담보 체크 항목 비움)'을 뜻합니다. */
+  var DEFAULT_COVERAGES = ['실손', '입원', '진단'];
+  var COVERAGE_IDS = ['실손', '입원', '통원', '진단', '수술', '사망', '장해', '후유장해'];
+  function coveragesOf(opts) {
+    if (!opts || !Array.isArray(opts.coverages)) return DEFAULT_COVERAGES.slice();
+    var out = [];
+    opts.coverages.forEach(function (x) {
+      var v = txt(x);
+      if (v === '후유장해') v = '장해';
+      if (COVERAGE_IDS.indexOf(v) >= 0 && out.indexOf(v) < 0) out.push(v);
+    });
+    return out;
+  }
+
   /* claim-app 상태(opts) → 설계사데이 S */
   function buildS(opts) {
     var formTypes = claimFormTypesOf(opts);
@@ -323,16 +338,17 @@
       contractor_same: !contractorDiff, cname: contractorDiff ? contractorName : '', crrn: contractorRrn,
       claim_type: formTypes[0] || '',
       claim_types: formTypes,
-      additional: false, other_ins: false,
+      additional: !!opts.additional, other_ins: !!(opts.otherIns != null ? opts.otherIns : opts.other_ins),
       acc_y: accM ? accM[1] : '', acc_m: accM ? accM[2] : '', acc_d: accM ? accM[3] : '',
       place: txt(opts.accidentPlace), hospital: txt(opts.hospital), diagnosis: txt(opts.diagnosis), desc: txt(opts.accidentDesc),
-      coverages: ['실손', '입원', '진단'], med: false,
-      bank: txt(opts.bank), account: opts.account || '', holder: holderName, hrrn: '',
+      coverages: coveragesOf(opts), med: !!opts.med,
+      bank: txt(opts.bank), account: opts.account || '', holder: holderName,
+      hrrn: String(opts.holderRrn != null ? opts.holderRrn : (opts.hrrn || '')).replace(/\D/g, '').slice(0, 13),
       sign_date: signDate,
       claimant_same: !claimantDiff, claimant: claimantName, claimant_rrn: '', claimant_phone: opts.phone || '',
       legal_rep: minor, legal_rep_name: legalName,
-      id_type: '', id_issue_date: '', id_license_no: '', id_license_serial: '',
-      consent_req: true, consent_opt: true,
+      id_type: txt(opts.idType), id_issue_date: txt(opts.idIssueDate), id_license_no: txt(opts.idLicenseNo), id_license_serial: txt(opts.idLicenseSerial),
+      consent_req: opts.consentReq !== false, consent_opt: opts.consentOpt !== false,
       agent_name: '', agent_phone: '',
       _benefDiff: benefDiff, _minor: minor
     };
@@ -384,7 +400,14 @@
       if (S.claim_types.length) notes.push('배상·재물·펫 유형은 공식 양식의 사고유형(상해·질병·교통상해)에 해당하는 칸이 없어 그 유형은 따로 표시하지 않았습니다.');
       else notes.push('공식 양식의 사고유형(상해·질병·교통상해)에 해당하는 칸이 없어 사고유형 표시는 비워 두었습니다.');
     }
-    notes.push('청구 담보는 설계사데이 기본값(실손·입원·진단)으로 체크했습니다.');
+    if (S.coverages.length) notes.push('청구 담보(' + S.coverages.join('·') + ')를 공식 청구서의 담보 체크 항목에 체크했습니다.');
+    else notes.push('청구 담보를 선택하지 않아 공식 청구서의 담보 체크 항목은 비워 두었습니다(출력 후 직접 체크).');
+    if (S.additional) notes.push('접수 구분을 동일사고 추가접수로 체크했습니다.');
+    if (S.med) notes.push('의료급여 수급권자 “예”로 체크했습니다.');
+    if (S.other_ins) notes.push('다른 보험사 같은 사고 계약 “있음”으로 체크했습니다.');
+    if (S.id_type) notes.push('신원확인증: ' + S.id_type + (S.id_type === '주민등록증' && S.id_issue_date ? ' (발급일 ' + S.id_issue_date + ')' : '') + '을 해당 칸에 찍었습니다.');
+    if (!S.consent_req) notes.push('필수 동의서 항목 체크를 꺼 해당 칸은 비워 두었습니다(출력 후 직접 확인·서명).');
+    if (!S.consent_opt) notes.push('선택 동의서 항목 체크를 꺼 해당 칸은 비워 두었습니다.');
     if (!hasSign) notes.push('자필 서명이 없어 서명 칸은 비워 두었습니다(출력 후 직접 서명).');
     if (S._minor) notes.push(S.legal_rep_name
       ? '법정대리인(성명)·(서명) 칸에는 ' + S.legal_rep_name + ' 성명과 서명을 찍었습니다.'

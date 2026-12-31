@@ -909,7 +909,7 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
           agent_key: agentKey, agent_name: agentName,
           applicant_name: applicantName, insurer_names: insurerNames, claim_type: claimType,
           status: '대기', pdf_path: pdfPath, pdf_name: pdfName, pdf_size: totalSize,
-          agreed_at: now, handled_at: null, handled_by: null
+          agreed_at: now, handled_at: null, handled_by: null, memo: ''
         };
         const list = store.read(K.claims, []);
         list.unshift(item);
@@ -977,8 +977,11 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
         return list.slice().sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
       }
       if (!this.isStaff()) throw new Error('직원만 접수된 청구함을 볼 수 있습니다.');
+      /* memo 컬럼은 선택(SQL 적용 시) — 없으면 기본 컬럼만 조회해 오류가 나지 않게 합니다 */
+      const hasMemo = await this.claimMemoSupported();
+      const claimCols = 'id,created_at,updated_at,agent_key,agent_name,applicant_name,insurer_names,claim_type,status,pdf_path,pdf_name,pdf_size,agreed_at,handled_at,handled_by' + (hasMemo ? ',memo' : '');
       const { data, error } = await this.client.from('claim_submissions')
-        .select('id,created_at,updated_at,agent_key,agent_name,applicant_name,insurer_names,claim_type,status,pdf_path,pdf_name,pdf_size,agreed_at,handled_at,handled_by')
+        .select(claimCols)
         .order('created_at', { ascending: false })
         .limit(300);
       if (error) throw error;
@@ -1021,13 +1024,58 @@ window.SUPABASE_ANON_KEY = 'sb_publishable_6MRGs38KOoFqKS8h1H3fjQ_GNillji_';
         return item;
       }
       if (!this.isStaff()) throw new Error('직원만 접수 상태를 바꿀 수 있습니다.');
+      const hasMemo2 = await this.claimMemoSupported();
+      const updCols = 'id,created_at,updated_at,agent_key,agent_name,applicant_name,insurer_names,claim_type,status,pdf_path,pdf_name,pdf_size,agreed_at,handled_at,handled_by' + (hasMemo2 ? ',memo' : '');
       const { data, error } = await this.client.from('claim_submissions')
         .update({ status })
         .eq('id', id)
-        .select('id,created_at,updated_at,agent_key,agent_name,applicant_name,insurer_names,claim_type,status,pdf_path,pdf_name,pdf_size,agreed_at,handled_at,handled_by')
+        .select(updCols)
         .maybeSingle();
       if (error) throw error;
       return data;
+    },
+
+    /* claim_submissions.memo 컬럼 존재 여부 확인(1회 캐시)
+       · 스키마 변경 전(2026-12-29 SQL 그대로)에는 memo 컬럼이 없어서, 없으면 오류 없이 건너뛰고
+         화면에서는 브라우저 저장(localStorage)으로 대신합니다.
+       · 선택 SQL(supabase/2026-12-31-claim-memo.sql)을 실행해 memo 컬럼이 생기면
+         자동으로 감지해 DB에 저장·공유합니다. */
+    async claimMemoSupported() {
+      if (this.mode === 'demo') return true;
+      if (!this.isStaff()) return false;
+      if (this._memoColOk !== undefined) return this._memoColOk;
+      try {
+        const { error } = await this.client.from('claim_submissions').select('id,memo').limit(1);
+        this._memoColOk = !error;
+      } catch (e) { this._memoColOk = false; }
+      return this._memoColOk;
+    },
+
+    /* 접수 1건의 한줄 사유·메모 저장
+       · demo: localStorage 목록의 item.memo
+       · live: memo 컬럼이 있으면 UPDATE, 없으면 { stored:'local' } 로 돌려줘 화면이 브라우저에 보관 */
+    async saveClaimMemo(id, memo) {
+      const text = String(memo == null ? '' : memo).replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (!id) throw new Error('접수 기록을 찾을 수 없습니다.');
+      if (this.mode === 'demo') {
+        const list = store.read(K.claims, []);
+        const item = list.find((x) => x.id === id);
+        if (!item) throw new Error('접수 기록을 찾을 수 없습니다.');
+        item.memo = text;
+        item.updated_at = new Date().toISOString();
+        if (!store.write(K.claims, list)) throw new Error('변경 내용을 저장하지 못했습니다.');
+        return { memo: text, stored: 'db' };
+      }
+      if (!this.isStaff()) throw new Error('직원만 사유·메모를 저장할 수 있습니다.');
+      const hasMemo = await this.claimMemoSupported();
+      if (!hasMemo) return { memo: text, stored: 'local' };
+      const { data, error } = await this.client.from('claim_submissions')
+        .update({ memo: text })
+        .eq('id', id)
+        .select('id,memo')
+        .maybeSingle();
+      if (error) throw error;
+      return { memo: (data && data.memo != null) ? String(data.memo) : text, stored: 'db' };
     },
 
     /* PDF 내려받기용 주소 — live: 2분짜리 signed URL / demo: IndexedDB Blob URL

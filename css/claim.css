@@ -644,3 +644,81 @@
   #claim .pdf-save-btn {width:auto;flex:none;min-width:190px}
 }
 
+
+/* =====================================================================
+   2026-12-31 — 설계사데이 기능 접목 (청구 담보 7종 · 접수 구분 · 의료급여 ·
+   추가 선택 접기(다른 보험사·예금주 주민번호·신원확인증·작성일·동의서) ·
+   접수된 청구함 사유/한줄 메모)
+   ===================================================================== */
+
+/* 1단계 청구 담보 7종 (청구 유형 칩과 같은 톤 · 우상단 ✓) */
+#claim .cov-block{margin:0 0 18px;padding:12px 12px 11px;border:1.5px solid #DFD1B5;background:#FBF8F1;border-radius:12px;}
+#claim .cov-head{display:flex;flex-direction:column;gap:2px;margin:0 0 8px;}
+#claim .cov-title{margin:0;font-size:14.5px;font-weight:800;color:#0B2035;line-height:1.35;}
+#claim .cov-title .cov-sub{font-size:12px;font-weight:700;color:#8A6A31;margin-left:4px;}
+#claim .cov-hint{margin:0;font-size:12px;font-weight:700;color:#8A6A31;line-height:1.45;}
+#claim .cov-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;}
+@media (min-width:620px){ #claim .cov-grid{grid-template-columns:repeat(4,minmax(0,1fr));} }
+#claim .cov-btn{position:relative;min-height:46px;border:1.5px solid #D8CDB6;border-radius:10px;background:#fff;
+  padding:7px 24px 7px 11px;text-align:left;font-size:14px;font-weight:800;color:#152C42;line-height:1.25;}
+#claim .cov-btn:hover{background:#FBF4E4;}
+#claim .cov-btn[aria-pressed="true"]{border-color:#0B2035;background:#FBF4E4;box-shadow:inset 0 0 0 1px #0B2035;}
+#claim .cov-btn[aria-pressed="true"] .lab{color:#0B2035;}
+#claim .cov-btn[aria-pressed="true"]::after{content:'✓';position:absolute;top:6px;right:7px;width:18px;height:18px;
+  border-radius:50%;background:#0B2035;color:#F6EAD0;font-size:11px;font-weight:800;line-height:18px;text-align:center;pointer-events:none;}
+
+/* 2단계 접수 구분 · 의료급여 라디오 칩 */
+#claim .pick-row{display:flex;flex-direction:column;gap:6px;margin:12px 0 0;}
+#claim .pick-label{font-size:13.5px;font-weight:800;color:#0B2035;line-height:1.35;}
+#claim .pick-chips{display:flex;gap:6px;flex-wrap:nowrap;}
+#claim .pick-chip{flex:1 1 0;min-width:0;min-height:44px;padding:5px 8px;border:1.5px solid #D8CDB6;border-radius:999px;
+  background:#FFFDF8;color:#1E3448;font-size:13.5px;font-weight:800;line-height:1.25;white-space:normal;word-break:keep-all;}
+#claim .pick-chip:hover{background:#FBF4E4;}
+#claim .pick-chip[aria-pressed="true"]{border-color:#0B2035;background:#FBF4E4;box-shadow:inset 0 0 0 1px #0B2035;color:#0B2035;}
+
+/* 2단계 추가 입력 접기 */
+#claim .opt-more{margin:14px 0 2px;border:1px solid #E3D9C7;border-radius:12px;background:#FAF6ED;font-size:13px;color:#2E4054;}
+#claim .opt-more summary{min-height:46px;display:flex;align-items:center;gap:6px;padding:8px 12px;font-size:13px;font-weight:800;
+  color:#8A6A31;cursor:pointer;list-style:none;line-height:1.45;}
+#claim .opt-more summary::-webkit-details-marker{display:none;}
+#claim .opt-more summary::after{content:"▾";margin-left:auto;flex:none;}
+#claim .opt-more[open] summary::after{content:"▴";}
+#claim .opt-more-body{padding:2px 12px 14px;border-top:1px dashed #D8CDB6;}
+#claim .opt-more-body .field-label{margin-top:12px;}
+#claim .opt-more-body .checkline{margin-top:10px;background:#fff;}
+#claim .opt-note{display:block;font-size:11.5px;font-weight:600;color:#64707E;line-height:1.45;margin-top:1px;}
+#claim .opt-sub{padding:12px 0 0;margin-top:12px;border-top:1px dashed #D8CDB6;}
+#claim .opt-sub .field-label{margin-top:0;}
+#claim .id-chips{flex-wrap:nowrap;margin:6px 0 2px;}
+#claim .id-chips .pick-chip{font-size:13px;padding:5px 6px;}
+
+/* 접수된 청구함 — 사유/한줄 메모 */
+#claim .ci-reason{margin:8px 0 10px;padding:10px 11px;border:1.5px solid #C2A469;border-radius:12px;background:#FFFDF8;}
+#claim .ci-reason-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px;}
+#claim .ci-reason-tag{display:inline-flex;align-items:center;font-size:11px;font-weight:800;color:#F8F1E2;background:#8A6A31;border-radius:999px;padding:2px 8px;line-height:1.4;}
+#claim .ci-reason-big{font-size:17px;font-weight:800;color:#0B2035;line-height:1.35;overflow-wrap:anywhere;}
+#claim .ci-reason-big.none{font-size:13px;font-weight:700;color:#8A97A6;}
+#claim .ci-reason-cust{font-size:12px;font-weight:700;color:#64707E;line-height:1.4;}
+#claim .ci-memo-lab{display:block;font-size:12px;font-weight:800;color:#0B2035;line-height:1.4;margin-bottom:5px;}
+#claim .ci-memo-lab span{font-weight:600;color:#64707E;}
+#claim .ci-memo-row{display:flex;gap:6px;align-items:stretch;}
+#claim .ci-memo-input{flex:1;min-width:0;min-height:44px;border:1.5px solid #D8CDB6;border-radius:10px;background:#fff;padding:0 11px;
+  font-size:16px;font-weight:700;color:#0B2035;-webkit-appearance:none;appearance:none;}
+#claim .ci-memo-input::placeholder{color:#8A97A6;font-weight:600;}
+#claim .ci-memo-input:focus{outline:none;border-color:#C2A469;box-shadow:0 0 0 3px rgba(194,164,105,.22);}
+#claim .ci-memo-save{flex:none;min-width:64px;}
+#claim .ci-memo-hint{margin:5px 0 0;font-size:11.5px;font-weight:600;color:#8A6A31;line-height:1.45;}
+#claim .ci-reason-badge{display:inline-block;max-width:7.5em;padding:1px 7px;border-radius:999px;background:#FBF4E4;border:1px solid #D9C08A;
+  color:#6E5320;font-size:11.5px;font-weight:800;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
+#claim .ci-cov-sum{display:inline-block;max-width:10em;padding:1px 7px;border-radius:999px;background:#F5EFE4;border:1px solid #E6DDCC;
+  color:#5B4A25;font-size:11px;font-weight:700;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
+@media (max-width:420px){
+  #claim .ci-reason-big{font-size:16px;}
+  #claim .ci-reason-badge{max-width:6.5em;}
+  #claim .ci-cov-sum{max-width:8.5em;}
+}
+@media (max-width:480px){
+  /* 모바일 접힌 요약 줄: [상태][이름] → [사유 배지] → [보험사·담보·담당] 3줄 정돈 */
+  #claim .ci-reason-badge{grid-column:1 / -1;grid-row:2;justify-self:start;}
+  #claim .ci-sum-meta{grid-row:3;}
+}

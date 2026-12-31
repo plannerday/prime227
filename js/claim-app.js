@@ -17,13 +17,30 @@
     { id:'pet',       label:'펫',       sub:'반려동물 진료' }
   ];
 
+  /* 청구 담보 7종 — 설계사데이(claim-forms-data.js condOK 의 cv 조건)와 같은 id.
+     id 는 PDF 조건값('실손'·'입원'·'통원'·'진단'·'수술'·'사망'·'장해'), label 은 화면·요약용.
+     기본 선택은 설계사데이 기본값(실손·입원·진단)과 같고, 모두 해제해도 다음 단계로 통과합니다. */
+  var COVERAGES = [
+    { id:'실손', label:'실손의료비' },
+    { id:'입원', label:'입원일당' },
+    { id:'통원', label:'통원' },
+    { id:'진단', label:'진단비' },
+    { id:'수술', label:'수술비' },
+    { id:'사망', label:'사망' },
+    { id:'장해', label:'후유장해' }
+  ];
+  var DEFAULT_COVERAGES = ['실손', '입원', '진단'];
+  var ID_TYPES = ['', '주민등록증', '운전면허증'];
+  var MEMO_LS_KEY = 'p227.claimMemos';
+
   /* 보험사 34곳 — 설계사데이 34개사(js/claim-forms-data.js)를 그대로 이식.
      group: 손해보험 13 · 생명보험 19 · 기타 2(카카오페이손해보험·우체국보험)
      variableFax: 콜센터에서 1회용(가상) 팩스번호를 발급받아 입력하는 곳 · noFax: 팩스 접수 없음 */
   var INSURERS = (window.CLAIM_FORMS_INFO || []).map(function(f){
     return { id:f.id, name:f.name, short:f.short || f.name, group:f.group || '손해보험',
              fax:f.fax || '', callCenter:f.callCenter || '', variableFax:!!f.variableFax, noFax:!!f.noFax,
-             faxNote:f.faxNote || '', formPages:f.formPages || 1, form:f.form || '' };
+             faxNote:f.faxNote || '', formPages:f.formPages || 1, form:f.form || '',
+             idcard:!!f.idcard, idcardNote:f.idcardNote || '' };
   });
   var INS_GROUPS = ['손해보험', '생명보험', '기타'];
   function insById(id){ for(var i=0;i<INSURERS.length;i++){ if(INSURERS[i].id===id) return INSURERS[i]; } return null; }
@@ -53,17 +70,25 @@
     submittedSig: '',
     submittedItem: null,
     ci: { items: [], loaded: false, loading: false, error: '', errorKind: '', status: 'all', confirmId: null, busyId: '',
-          query: '', expandedId: null,
+          query: '', expandedId: null, memoSavingId: '',
           faxId: null, faxBusy: false, faxPages: {}, faxResult: {} },
     step: 1,
     claimTypes: ['disease'],   // 1단계 청구 유형 — 중복 선택 가능(최소 1개 유지, CLAIM_TYPES 순서)
     claimType: 'disease',      // 대표 유형(첫 번째 선택) — 기존 코드·호환용
+    coverages: DEFAULT_COVERAGES.slice(),   // 1단계 청구 담보 7종 — 중복 선택(전부 해제 가능), 공식 PDF 담보 체크 연동
+    additional: false,         // 2단계 접수 구분 — 최초 청구(false) / 동일사고 추가접수(true)
+    med: false,                // 2단계 의료급여 수급권자
+    otherIns: false,           // 2단계 추가 — 다른 보험사 같은 사고 계약
+    signDate: '',              // 2단계 추가 — 작성일·동의일 (빈값이면 오늘)
+    idType: '', idIssueDate: '', idLicenseNo: '', idLicenseSerial: '',   // 2단계 추가 — 신원확인증
+    consentReq: true, consentOpt: true,   // 2단계 추가 — 공식 동의서 필수·선택 항목 체크
     insurers: new Set(),
     insCat: 'all',      // 1단계 보험사 분류 필터 (all / 손해보험 / 생명보험 / 기타)
     minor: false,
     partiesDifferent: false,
     fields: { name:'', birth:'', rrnBack:'', phone:'', bank:'', account:'', accidentDate:'', accidentPlace:'', accidentDesc:'', hospital:'', diagnosis:'',
-              legalRepName:'', legalRelation:'부', contractorName:'', contractorBirth:'', contractorRrnBack:'', beneficiaryName:'', holderName:'' },
+              legalRepName:'', legalRelation:'부', contractorName:'', contractorBirth:'', contractorRrnBack:'', beneficiaryName:'', holderName:'',
+              holderRrnFront:'', holderRrnBack:'' },
     varFax: {},
     signature: false,
     beneficiarySignature: false,
@@ -154,8 +179,56 @@
     var list = selectedClaimTypeList();
     return list.length === 1 ? (list[0].label + ' · ' + list[0].sub) : list.map(function(t){ return t.label; }).join(' · ');
   }
-  /* 청구함 저장용(claim_type text) — 단일 선택은 기존 서식 그대로, 중복 선택은 라벨 연결(60자 제한에 맞춤) */
-  function claimTypeStored(){ return claimTypeText().slice(0, 60); }
+  /* 청구함 저장용(claim_type text, 60자 제한) — 청구 유형 뒤에 설계사데이 접목 항목을 '/' 태그로 붙입니다.
+     예) '질병 · 아파서 진료/사유:골절/담보:실손·입원·진단/추가접수/의료급여'
+     · 기존 단일 문자열 레코드('질병 · 아파서 진료')와 100% 하위 호환(태그 없는 문자열 = 유형만 있음)
+     · DB 스키마 변경 없이 claim_submissions.claim_type(60자) 안에만 저장합니다. */
+  function claimReasonAuto(){
+    var d = String(state.fields.diagnosis || '').replace(/\s+/g, ' ').trim();
+    var a = String(state.fields.accidentDesc || '').replace(/\s+/g, ' ').trim();
+    var t = d || a;
+    return t ? t.slice(0, 20) : '';
+  }
+  function claimTagsAr(){
+    var tags = [];
+    var reason = claimReasonAuto();
+    if(reason) tags.push('사유:' + reason);
+    tags.push('담보:' + coverageStored());
+    if(state.additional) tags.push('추가접수');
+    if(state.med) tags.push('의료급여');
+    if(state.otherIns) tags.push('다른보험사');
+    if(state.idType) tags.push('신원확인:' + state.idType);
+    return tags;
+  }
+  function claimTypeStored(){
+    var out = claimTypeText();
+    var tags = claimTagsAr();
+    for(var i = 0; i < tags.length; i++){
+      var add = '/' + tags[i];
+      if(out.length + add.length <= 60) out += add;
+    }
+    return out.slice(0, 60);
+  }
+  /* 저장된 claim_type 문자열 → { base, reason, cov, additional, med, otherIns, idType, hasTag }
+     · 새 레코드: '질병 · 아파서 진료/사유:골절/담보:실손·입원·진단/추가접수 …'
+     · 기존 레코드: '/ ' 없는 문자열 → base 그대로, 태그 없음 */
+  function claimTypeParts(raw){
+    var str = String(raw == null ? '' : raw);
+    var parts = str.split('/');
+    var out = { base:(parts.shift() || '').trim(), reason:'', cov:'', additional:false, med:false, otherIns:false, idType:'', hasTag:false };
+    parts.forEach(function(p){
+      p = String(p || '').trim();
+      if(!p) return;
+      out.hasTag = true;
+      if(p.indexOf('사유:') === 0) out.reason = p.slice(3).trim();
+      else if(p.indexOf('담보:') === 0) out.cov = p.slice(3).trim();
+      else if(p === '추가접수') out.additional = true;
+      else if(p === '의료급여') out.med = true;
+      else if(p === '다른보험사') out.otherIns = true;
+      else if(p.indexOf('신원확인:') === 0) out.idType = p.slice(5).trim();
+    });
+    return out;
+  }
   /* 요약 이미지용 — 1개면 '질병 (아파서 진료)', 여러 개면 라벨 연결 */
   function claimTypeSummary(){
     var list = selectedClaimTypeList();
@@ -170,6 +243,91 @@
     state.claimType = getClaimType().id;
     var hint = $('typeHint');
     if(hint) hint.textContent = '여러 개 선택할 수 있어요 · 지금 선택: ' + selectedClaimTypeList().map(function(t){ return t.label; }).join(' · ');
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* 1단계 청구 담보 7종 · 2단계 접수 구분·의료급여·추가 선택              */
+  /* ------------------------------------------------------------------ */
+  function selectedCoverageList(){
+    return COVERAGES.filter(function(c){ return state.coverages.indexOf(c.id) >= 0; });
+  }
+  /* 화면·요약 표시용 — '실손의료비 · 입원일당 · 진단비' (없으면 '선택 없음') */
+  function coverageText(){
+    var l = selectedCoverageList();
+    return l.length ? l.map(function(c){ return c.label; }).join(' · ') : '선택 없음';
+  }
+  /* 저장·PDF 전달용 — '실손·입원·진단' (없으면 '선택없음') */
+  function coverageStored(){
+    var l = selectedCoverageList();
+    return l.length ? l.map(function(c){ return c.id; }).join('·') : '선택없음';
+  }
+  function coverageShortText(){
+    var l = selectedCoverageList();
+    return l.length ? l.map(function(c){ return c.id; }).join('·') : '없음';
+  }
+  function syncCoverageUi(){
+    qsa('.cov-btn').forEach(function(b){
+      b.setAttribute('aria-pressed', state.coverages.indexOf(b.dataset.cov) >= 0 ? 'true' : 'false');
+    });
+    var h = $('covHint');
+    if(h){
+      var l = selectedCoverageList();
+      h.textContent = l.length
+        ? '선택한 담보가 공식 청구서 담보 체크 항목에 찍혀요 · 지금 선택: ' + l.map(function(c){ return c.label; }).join(' · ')
+        : '선택한 담보가 없어요 — 공식 청구서의 담보 체크 항목은 빈칸으로 남습니다(출력 후 직접 체크).';
+    }
+  }
+  function claimKindText(){ return state.additional ? '동일사고 추가접수' : '최초 청구'; }
+  function claimFlagsText(){
+    var arr = [claimKindText()];
+    if(state.med) arr.push('의료급여 수급권자 예');
+    if(state.otherIns) arr.push('다른 보험사 계약 있음');
+    return arr.join(' · ');
+  }
+  function signDateVal(){ return /^\d{4}-\d{2}-\d{2}$/.test(state.signDate || '') ? state.signDate : isoToday(); }
+  function signDateText(){ var d = fmtDateDot(signDateVal()); return d || formatDateKR(); }
+  function idTypeSummary(){
+    if(!state.idType) return '';
+    if(state.idType === '주민등록증') return '주민등록증' + (state.idIssueDate ? ' (발급일 ' + fmtDateDot(state.idIssueDate) + ')' : '');
+    return '운전면허증';
+  }
+  function syncPickUi(){
+    qsa('#additionalChips .pick-chip').forEach(function(b){
+      b.setAttribute('aria-pressed', (b.dataset.additional === 'true') === !!state.additional ? 'true' : 'false');
+    });
+    qsa('#medChips .pick-chip').forEach(function(b){
+      b.setAttribute('aria-pressed', (b.dataset.med === 'true') === !!state.med ? 'true' : 'false');
+    });
+    qsa('#idTypeChips .pick-chip').forEach(function(b){
+      b.setAttribute('aria-pressed', (b.dataset.idtype || '') === state.idType ? 'true' : 'false');
+    });
+    if($('idRegBox')) $('idRegBox').hidden = state.idType !== '주민등록증';
+    if($('idLicBox')) $('idLicBox').hidden = state.idType !== '운전면허증';
+  }
+  /* 신원확인증 칸을 쓰는 보험사(13곳)를 선택했을 때만 안내를 바꿔 보여 줍니다 */
+  function syncIdNote(){
+    var el = $('idNote');
+    if(!el) return;
+    var has = selectedInsurers().filter(function(i){ return i.idcard; });
+    if(has.length){
+      el.textContent = has.map(function(i){ return i.name; }).join(', ') + ' 서식의 신원확인증 칸에 찍힙니다. ' +
+        (has[0].idcardNote || '주민등록증은 발급일자, 운전면허증은 면허번호를 적습니다') + '.';
+    } else if(state.insurers.size){
+      el.textContent = '지금 선택한 보험사 서식에는 신원확인증 칸이 없습니다. (삼성생명·농협생명 등 13곳 서식에만 있음)';
+    } else {
+      el.textContent = '신원확인증 칸이 있는 보험사(삼성생명·농협생명 등 13곳) 서식에만 찍힙니다.';
+    }
+  }
+  /* 운전면허번호·일련번호 12자리 → 11-22-333333-44 형식 */
+  function fmtLicense(v){
+    var dl = digits(v).slice(0, 12);
+    var lim = [2, 4, 10, 12], out = [], prev = 0;
+    for(var i = 0; i < lim.length; i++){
+      if(dl.length <= prev) break;
+      out.push(dl.slice(prev, lim[i]));
+      prev = lim[i];
+    }
+    return out.join('-');
   }
   function selectedInsurers(){ return INSURERS.filter(function(i){ return state.insurers.has(i.id); }); }
   function variableFaxInsurers(){ return selectedInsurers().filter(function(i){ return i.variableFax && !i.noFax; }); }
@@ -341,6 +499,7 @@
       if(sec){ sec.hidden = (i !== n); }
     }
     refreshStepper();
+    if(n === 2){ syncIdNote(); syncPickUi(); }
     if(n === 4){ renderStep4(); }
     scrollToStepAnchor(n);
   }
@@ -385,6 +544,86 @@
       syncTypeUi();
       clearMsg('msg1');
       if(state.step === 4) renderStep4();
+    });
+  });
+
+  /* 1단계 청구 담보 7종 — 토글 중복 선택(모두 해제 가능 · 비워도 통과) */
+  qsa('.cov-btn').forEach(function(b){
+    b.addEventListener('click', function(){
+      var id = b.dataset.cov;
+      if(!COVERAGES.some(function(c){ return c.id === id; })) return;
+      var at = state.coverages.indexOf(id);
+      if(at >= 0) state.coverages.splice(at, 1);
+      else state.coverages.push(id);
+      state.coverages = COVERAGES.filter(function(c){ return state.coverages.indexOf(c.id) >= 0; }).map(function(c){ return c.id; });
+      syncCoverageUi();
+      clearMsg('msg1');
+      if(state.step === 4) renderStep4();
+    });
+  });
+
+  /* 2단계 접수 구분 · 의료급여 수급권자 — 라디오 칩 (둘 다 기본값이 있어 선택 입력으로 통과) */
+  qsa('#additionalChips .pick-chip').forEach(function(b){
+    b.addEventListener('click', function(){
+      state.additional = b.dataset.additional === 'true';
+      syncPickUi();
+      clearMsg('msg2');
+      if(state.step === 4) renderStep4();
+    });
+  });
+  qsa('#medChips .pick-chip').forEach(function(b){
+    b.addEventListener('click', function(){
+      state.med = b.dataset.med === 'true';
+      syncPickUi();
+      clearMsg('msg2');
+      if(state.step === 4) renderStep4();
+    });
+  });
+  qsa('#idTypeChips .pick-chip').forEach(function(b){
+    b.addEventListener('click', function(){
+      state.idType = ID_TYPES.indexOf(b.dataset.idtype || '') >= 0 ? (b.dataset.idtype || '') : '';
+      syncPickUi();
+      clearMsg('msg2');
+      if(state.step === 4) renderStep4();
+    });
+  });
+  on('chkOtherIns', 'change', function(){
+    state.otherIns = !!this.checked;
+    syncSpecialUi();
+    clearMsg('msg2');
+    if(state.step === 4) renderStep4();
+  });
+  on('chkConsentReq', 'change', function(){
+    state.consentReq = !!this.checked;
+    syncSpecialUi();
+    clearMsg('msg2');
+    if(state.step === 4) renderStep4();
+  });
+  on('chkConsentOpt', 'change', function(){
+    state.consentOpt = !!this.checked;
+    syncSpecialUi();
+    clearMsg('msg2');
+    if(state.step === 4) renderStep4();
+  });
+  on('fSignDate', 'change', function(){
+    state.signDate = /^\d{4}-\d{2}-\d{2}$/.test(this.value || '') ? this.value : '';
+    clearMsg('msg2');
+    if(state.step === 4) renderStep4();
+  });
+  on('fIdIssue', 'change', function(){
+    state.idIssueDate = /^\d{4}-\d{2}-\d{2}$/.test(this.value || '') ? this.value : '';
+    clearMsg('msg2');
+    if(state.step === 4) renderStep4();
+  });
+  [['fIdLicNo', 'idLicenseNo'], ['fIdLicSerial', 'idLicenseSerial']].forEach(function(t){
+    var el = $(t[0]);
+    if(!el) return;
+    el.addEventListener('input', function(){
+      var fmt = fmtLicense(el.value);
+      if(el.value !== fmt) el.value = fmt;
+      state[t[1]] = fmt;
+      clearMsg('msg2');
+      refreshStepper();
     });
   });
 
@@ -558,6 +797,7 @@
     if(gt && state.insCat === 'all' && !($('insSearch') && $('insSearch').value)) renderInsurers();
     updateInsCount();
     renderVarFaxPanel();
+    syncIdNote();
     clearMsg('msg1');
     if(state.step === 4) renderStep4();
   }
@@ -589,6 +829,19 @@
       state.fields[k] = el.value;
       if(k === 'beneficiaryName'){ syncSpecialUi(); }
       if(k === 'accidentPlace'){ syncAccPlaceChips(); }
+      clearMsg('msg2');
+      refreshStepper();
+    });
+  });
+
+  /* 예금주 주민등록번호(선택) — 숫자만, 앞 6 + 뒤 7 */
+  [['fHolderRrnFront', 'holderRrnFront', 6], ['fHolderRrnBack', 'holderRrnBack', 7]].forEach(function(t){
+    var el = $(t[0]);
+    if(!el) return;
+    el.addEventListener('input', function(){
+      var d = digits(el.value).slice(0, t[2]);
+      if(el.value !== d) el.value = d;
+      state.fields[t[1]] = d;
       clearMsg('msg2');
       refreshStepper();
     });
@@ -1429,9 +1682,12 @@
     if(done){
       var it = state.submittedItem;
       $('claimSubmitDoneTitle').textContent = '접수가 완료되었습니다. 담당 설계사 확인 후 진행됩니다.';
+      var itCt = claimTypeParts(it.claim_type || claimTypeStored());
       var rows = [];
       rows.push('접수 담당: ' + esc(it.agent_name || agentLabel(state.agentKey)));
-      rows.push('청구 유형: ' + esc(it.claim_type || claimTypeStored()));
+      rows.push('청구 유형: ' + esc(itCt.base || '-'));
+      rows.push('청구 담보: ' + esc(itCt.cov === '선택없음' ? '선택 없음' : (itCt.cov || coverageStored())));
+      rows.push('접수 구분: ' + esc((itCt.additional ? '동일사고 추가접수' : '최초 청구') + (itCt.med ? ' · 의료급여 수급권자 예' : '') + (itCt.otherIns ? ' · 다른 보험사 계약 있음' : '')));
       rows.push('보험사: ' + esc(it.insurer_names || '-'));
       if(it.files && it.files.length > 1){
         rows.push('보낸 파일: 보험사별 공식 청구서 PDF ' + it.files.length + '개 (총 ' + (it.pages || 0) + '쪽)');
@@ -1448,6 +1704,8 @@
     var sel = selectedInsurers();
     $('claimSubmitInsurers').textContent = sel.length ? sel.map(function(i){ return i.name; }).join(', ') : '-';
     $('claimSubmitType').textContent = claimTypeText();
+    if($('claimSubmitCov')) $('claimSubmitCov').textContent = coverageText();
+    if($('claimSubmitKind')) $('claimSubmitKind').textContent = claimFlagsText();
     $('claimSubmitFile').textContent = sel.length
       ? '보험사별 공식 청구서 PDF ' + sel.length + '개 (각 ' + (state.files.length ? '공식 양식 + 첨부 ' + state.files.length + '건' : '공식 양식') + ' · 총 ' + totalPages() + '쪽)'
       : '-';
@@ -1585,6 +1843,9 @@
         '<p class="sheet-title">보험금 청구서 · ' + esc(ins.name) + ' 공식 양식 PDF (' + esc(String(pagesPerInsurer(ins))) + '쪽)</p>' +
         '<dl>' +
           '<dt>청구 유형</dt><dd>' + esc(claimTypeText()) + '</dd>' +
+          '<dt>청구 담보</dt><dd>' + esc(coverageText()) + '</dd>' +
+          '<dt>접수 구분</dt><dd>' + esc(claimFlagsText()) + '</dd>' +
+          (state.idType ? '<dt>신원확인증</dt><dd>' + esc(idTypeSummary()) + '</dd>' : '') +
           '<dt>신청인</dt><dd>' + esc(state.fields.name) + ' (' + esc(state.fields.birth) + '-*******)</dd>' +
           extraRows +
           '<dt>연락처</dt><dd>' + esc(state.fields.phone) + '</dd>' +
@@ -1600,7 +1861,7 @@
           (hasSig ? '<img src="' + sigUrl + '" alt="자필 서명">' : sigBlankHtml) +
         '</div>' +
         benSigBlockHtml +
-        '<p class="sheet-foot">공식 청구서·동의서 ' + esc(String(ins.formPages)) + '쪽 + 첨부 ' + state.files.length + '건 = 총 ' + esc(String(pagesPerInsurer(ins))) + '쪽 · 첨부: ' + esc(docsText) + ' · 작성일 ' + esc(formatDateKR()) + '</p>';
+        '<p class="sheet-foot">공식 청구서·동의서 ' + esc(String(ins.formPages)) + '쪽 + 첨부 ' + state.files.length + '건 = 총 ' + esc(String(pagesPerInsurer(ins))) + '쪽 · 첨부: ' + esc(docsText) + ' · 작성일 ' + esc(signDateText()) + '</p>';
       stack.appendChild(art);
     });
     syncOfficialPdfUi(sel);
@@ -1757,10 +2018,13 @@
     // 신청 정보 박스
     var infoRows = [
       ['청구 유형', claimTypeSummary()],
+      ['청구 담보', coverageText()],
+      ['접수 구분', claimFlagsText()],
       ['신청인', (state.fields.name || '-') + ' (' + (state.fields.birth || '-') + '-*******)'],
       ['연락처', state.fields.phone || '-'],
       ['환급 계좌', bankAccountLine()]
     ];
+    if(state.idType) infoRows.push(['신원확인증', idTypeSummary()]);
     if(state.minor){
       infoRows.push(['법정대리인', orDash(state.fields.legalRepName) + ' (' + (state.fields.legalRelation || '부') + ')']);
     }
@@ -1775,7 +2039,7 @@
       ['사고 경위', orDash(state.fields.accidentDesc)],
       ['병원명', orDash(state.fields.hospital)],
       ['진단명', orDash(state.fields.diagnosis)],
-      ['작성일', formatDateKR()]
+      ['작성일', signDateText()]
     ]);
     function fitFill(text, x, ty, maxW, base, min, weight){
       var sz = base;
@@ -1995,6 +2259,10 @@
       f.accidentDate, f.accidentPlace, f.accidentDesc, f.hospital, f.diagnosis,
       state.minor, f.legalRepName, f.legalRelation,
       state.partiesDifferent, f.contractorName, f.contractorBirth, f.contractorRrnBack, f.beneficiaryName, f.holderName,
+      state.coverages.join('+'), state.additional, state.med, state.otherIns,
+      f.holderRrnFront, f.holderRrnBack, signDateVal(),
+      state.idType, state.idIssueDate, state.idLicenseNo, state.idLicenseSerial,
+      state.consentReq, state.consentOpt,
       state.files.map(function(x){ return [x.id, x.name, x.size, x.enhanced ? 1 : 0, x.enhancedDataUrl ? 1 : 0]; }),
       isoToday(), hashStr(sig), state.beneficiarySignature, hashStr(benSig)
     ]), true);
@@ -2073,7 +2341,19 @@
           partiesDifferent: state.partiesDifferent, contractorName: f.contractorName, contractorBirth: f.contractorBirth,
           contractorRrnBack: f.contractorRrnBack, beneficiaryName: f.beneficiaryName, holderName: f.holderName,
           signPngBytes: sigBytes, signatureDataUrl: sigBytes ? bytesToDataUrl(sigBytes) : '', beneficiarySignatureDataUrl: benUrl,
-          signDate: isoToday(),
+          signDate: signDateVal(),
+          /* ── 설계사데이 접목 항목(모두 선택 — 기본값은 기존 동작과 같음) ── */
+          coverages: state.coverages.slice(),
+          additional: !!state.additional,
+          med: !!state.med,
+          otherIns: !!state.otherIns,
+          holderRrn: digits(f.holderRrnFront) + digits(f.holderRrnBack),
+          idType: state.idType || '',
+          idIssueDate: state.idIssueDate || '',
+          idLicenseNo: state.idLicenseNo || '',
+          idLicenseSerial: state.idLicenseSerial || '',
+          consentReq: state.consentReq !== false,
+          consentOpt: state.consentOpt !== false,
           attachments: state.files.map(function(ff){
             /* 현재 선택 상태(✨ 선명 보정 ON/OFF)를 PDF에 넣습니다 */
             return { name: ff.name, type: ff.type, rawFile: ff.rawFile, url: ff.url, dataUrl: ff.isImage ? filePdfDataUrl(ff) : (ff.dataUrl || '') };
@@ -2523,6 +2803,21 @@
   function fillExample(){
     state.claimTypes = ['disease'];
     syncTypeUi();
+    state.coverages = DEFAULT_COVERAGES.slice();
+    syncCoverageUi();
+    state.additional = false; state.med = false; state.otherIns = false;
+    state.signDate = isoToday(); if($('fSignDate')) $('fSignDate').value = state.signDate;
+    state.idType = ''; state.idIssueDate = ''; state.idLicenseNo = ''; state.idLicenseSerial = '';
+    state.consentReq = true; state.consentOpt = true;
+    if($('chkOtherIns')) $('chkOtherIns').checked = false;
+    if($('chkConsentReq')) $('chkConsentReq').checked = true;
+    if($('chkConsentOpt')) $('chkConsentOpt').checked = true;
+    if($('fIdIssue')) $('fIdIssue').value = '';
+    if($('fIdLicNo')) $('fIdLicNo').value = '';
+    if($('fIdLicSerial')) $('fIdLicSerial').value = '';
+    if($('fHolderRrnFront')) $('fHolderRrnFront').value = '';
+    if($('fHolderRrnBack')) $('fHolderRrnBack').value = '';
+    syncPickUi();
 
     state.insurers = new Set(['samsungfire','hyundai','db']);
     state.insCat = 'all';
@@ -2536,7 +2831,8 @@
     $('chkParties').checked = false;
     state.fields = { name:'홍길동', birth:'870323', rrnBack:'1234567', phone:'010-1234-5678', bank:'신한은행', account:'110-123-456789',
                      accidentDate:'2026-12-26', accidentPlace:'자택', accidentDesc:'급성 인후염 통원 치료', hospital:'거창사랑병원', diagnosis:'급성 인후염',
-                     legalRepName:'', legalRelation:'부', contractorName:'', contractorBirth:'', contractorRrnBack:'', beneficiaryName:'', holderName:'' };
+                     legalRepName:'', legalRelation:'부', contractorName:'', contractorBirth:'', contractorRrnBack:'', beneficiaryName:'', holderName:'',
+                     holderRrnFront:'', holderRrnBack:'' };
     $('fName').value = '홍길동';
     $('fBirth').value = '870323';
     $('fBirthBack').value = '1234567';
@@ -2666,7 +2962,14 @@
     try {
       var rows = await DB.listClaimSubmissions();
       if(!state.staff) return;   // 로그아웃 중 뒤늦게 도착한 응답은 버림
-      state.ci.items = rows || [];
+      state.ci.items = (rows || []).map(function(x){
+        /* DB에 memo 컬럼이 아직 없는 경우(스키마 변경 전) — 이 브라우저에 저장해 둔 한줄 메모를 붙입니다 */
+        if(x && (x.memo == null || String(x.memo).trim() === '')){
+          var lm = localMemoGet(x.id);
+          if(lm){ x.memo = lm; x._memoLocal = true; }
+        }
+        return x;
+      });
       state.ci.loaded = true;
       if(!state.ci.items.some(function(x){ return x.id === state.ci.confirmId; })) state.ci.confirmId = null;
       if(state.ci.expandedId && !state.ci.items.some(function(x){ return x.id === state.ci.expandedId; })) state.ci.expandedId = null;
@@ -3081,6 +3384,25 @@
              pend: pend, doneN: doneN, list: list, results: results, q: q, tokens: tokens };
   }
 
+  /* 한줄 사유·메모 — DB claim_submissions 에 memo 컬럼이 없거나(스키마 변경 전) 저장에 실패한}
+     경우를 대비해 같은 브라우저 localStorage 에도 보관합니다(없으면 DB 값만 사용). */
+  function localMemoMap(){
+    try { var o = JSON.parse(localStorage.getItem(MEMO_LS_KEY) || '{}'); return (o && typeof o === 'object' && !Array.isArray(o)) ? o : {}; } catch(e){ return {}; }
+  }
+  function localMemoGet(id){ var o = localMemoMap(); return String(o[id] || ''); }
+  function localMemoSet(id, memo){
+    var o = localMemoMap();
+    if(memo) o[id] = String(memo).slice(0, 60); else delete o[id];
+    try { localStorage.setItem(MEMO_LS_KEY, JSON.stringify(o)); } catch(e){ /* ignore */ }
+  }
+  function ciMemoOf(x){ return String((x && x.memo) || '').replace(/\s+/g, ' ').trim(); }
+  /* 접수 카드에 보여 줄 사유 — 직원이 적은 한줄 메모 우선, 없으면 고객이 입력한 진단명/사고 경위 */
+  function ciReasonOf(x){
+    var memo = ciMemoOf(x);
+    if(memo) return memo;
+    return claimTypeParts(x && x.claim_type).reason || '';
+  }
+
   function ciCardHtml(x){
     var expanded = state.ci.expandedId === x.id;
     var confirming = state.ci.confirmId === x.id;
@@ -3110,13 +3432,41 @@
       : (esc(x.pdf_name || '청구서') + (totalSize ? ' · ' + esc(fmtSize(totalSize)) : ''));
     var phone = x.phone || x.applicant_phone || x.contact || x.phone_number || x.tel || '';
     var insurersAll = ciInsurerList(x).join(', ') || '-';
+    /* claim_type 문자열에 함께 저장한 설계사데이 접목 항목(사유·담보·접수 구분·의료급여·다른 보험사·신원확인증) */
+    var ct = claimTypeParts(x.claim_type);
+    var covTxt = ct.cov ? (ct.cov === '선택없음' ? '선택 없음' : ct.cov) : '';
+    var memo = ciMemoOf(x);
+    var custReason = ct.reason || '';
+    var reason = memo || custReason;
+    var extraInfoRows =
+        (covTxt ? '<div class="ci-info-row"><dt>청구 담보</dt><dd>' + esc(covTxt) + '</dd></div>' : '') +
+        (ct.hasTag ? '<div class="ci-info-row"><dt>접수 구분</dt><dd>' + esc(ct.additional ? '동일사고 추가접수' : '최초 청구') + '</dd></div>' : '') +
+        (ct.med ? '<div class="ci-info-row"><dt>의료급여</dt><dd>수급권자 예</dd></div>' : '') +
+        (ct.otherIns ? '<div class="ci-info-row"><dt>다른 보험사</dt><dd>같은 사고 계약 있음</dd></div>' : '') +
+        (ct.idType ? '<div class="ci-info-row"><dt>신원확인증</dt><dd>' + esc(ct.idType) + '</dd></div>' : '');
+    var reasonBlock = '<div class="ci-reason">' +
+        '<div class="ci-reason-top">' +
+          '<span class="ci-reason-tag">사유</span>' +
+          '<strong class="ci-reason-big' + (reason ? '' : ' none') + '">' + esc(reason || '아직 사유가 없습니다') + '</strong>' +
+          (memo && custReason && custReason !== memo ? '<span class="ci-reason-cust">고객 입력: ' + esc(custReason) + '</span>' : '') +
+        '</div>' +
+        '<label class="ci-memo-lab" for="ciMemo-' + esc(x.id) + '">한줄 사유 · 메모 <span>직원이 직접 적거나 고칠 수 있어요 (예: 골절, 감기)</span></label>' +
+        '<div class="ci-memo-row">' +
+          '<input class="ci-memo-input" id="ciMemo-' + esc(x.id) + '" data-ci-memo-input="' + esc(x.id) + '" type="text" maxlength="60" autocomplete="off"' +
+            ' placeholder="' + esc(custReason || '예: 골절, 감기, 허리 통증') + '" value="' + esc(memo) + '"' + dis + '>' +
+          '<button type="button" class="ci-btn primary ci-memo-save" data-ci-memo-save="' + esc(x.id) + '"' + dis + '>' + (state.ci.memoSavingId === x.id ? '저장 중…' : '저장') + '</button>' +
+        '</div>' +
+        (x._memoLocal ? '<p class="ci-memo-hint">이 브라우저에만 저장됨 — 같은 기기에서 새로고침해도 유지됩니다.</p>' : '') +
+      '</div>';
 
     var detail = '';
     if(expanded){
       detail = '<div class="ci-detail" id="ci-detail-' + esc(x.id) + '">' +
+        reasonBlock +
         '<dl class="ci-info">' +
           (phone ? '<div class="ci-info-row"><dt>연락처</dt><dd>' + esc(phone) + '</dd></div>' : '') +
-          '<div class="ci-info-row"><dt>청구 유형</dt><dd>' + esc(x.claim_type || '-') + '</dd></div>' +
+          '<div class="ci-info-row"><dt>청구 유형</dt><dd>' + esc(ct.base || '-') + '</dd></div>' +
+          extraInfoRows +
           '<div class="ci-info-row"><dt>보험사</dt><dd>' + esc(insurersAll) + '</dd></div>' +
           '<div class="ci-info-row"><dt>파일</dt><dd>' + fileLine + '</dd></div>' +
           '<div class="ci-info-row"><dt>접수 시각</dt><dd>' + esc(fmtKst(x.created_at)) + '</dd></div>' +
@@ -3148,8 +3498,10 @@
           '<span class="ci-sum-main">' +
             '<span class="ci-status-badge' + (done ? ' done' : '') + '">' + (done ? '완료' : '대기') + '</span>' +
             '<strong class="ci-name">' + esc(x.applicant_name || '이름 없음') + '</strong>' +
+            (reason ? '<span class="ci-reason-badge" title="사유: ' + esc(reason) + '">' + esc(reason) + '</span>' : '') +
             '<span class="ci-sum-meta">' +
               '<span class="ci-ins-sum">' + esc(ciInsurerSummary(x)) + '</span>' +
+              (covTxt ? '<span class="ci-cov-sum" title="청구 담보: ' + esc(covTxt) + '">담보 ' + esc(covTxt) + '</span>' : '') +
               '<span class="ci-agent-badge">👤 ' + esc(agShort) + '</span>' +
             '</span>' +
           '</span>' +
@@ -3236,7 +3588,7 @@
       '</div>' +
       '<div class="ci-searchbar">' +
         '<span class="ci-search-ic" aria-hidden="true"></span>' +
-        '<input type="text" class="ci-search-input" id="ciSearch" value="' + esc(q) + '" placeholder="고객명, 연락처, 보험사, 담당자 검색…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="접수된 청구서 검색">' +
+        '<input type="text" class="ci-search-input" id="ciSearch" value="' + esc(q) + '" placeholder="고객명, 연락처, 보험사, 담보·사유, 담당자 검색…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="접수된 청구서 검색">' +
         '<button type="button" class="ci-search-clear" id="ciSearchClear" aria-label="검색어 지우기" title="검색어 지우기"' + (q ? '' : ' hidden') + '>×</button>' +
       '</div>' +
       '<div class="ci-filters">' +
@@ -3319,11 +3671,54 @@
     notifyClaimPending();
   }
 
+  /* 접수 카드의 한줄 사유·메모 저장 — DB(claim_submissions.memo 컬럼이 있을 때) 또는 이 브라우저(localStorage)
+     · 저장 후 카드가 다시 그려져도 펼쳐진 상태(expandedId)를 유지하고 입력창에 포커스를 돌려 줍니다.
+     · 사유 입력값은 검색(#ciSearch)·접힌 요약 배지·펼친 상단 사유 영역에 바로 반영됩니다. */
+  async function handleClaimMemoSave(id){
+    var item = ciFind(id);
+    if(!item || state.ci.memoSavingId) return;
+    var inp = qs('[data-ci-memo-input="' + id + '"]');
+    if(!inp) return;
+    var memo = String(inp.value || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if(memo === ciMemoOf(item) && !item._memoLocal){
+      toast(memo ? '이미 저장된 사유입니다.' : '사유가 비어 있습니다. 예: 골절, 감기', 'info');
+      return;
+    }
+    state.ci.memoSavingId = id;
+    var btn = qs('[data-ci-memo-save="' + id + '"]');
+    if(btn){ btn.disabled = true; btn.textContent = '저장 중…'; }
+    try {
+      var res = await DB.saveClaimMemo(id, memo);
+      var stored = (res && res.stored) || 'local';
+      item.memo = (res && res.memo != null) ? String(res.memo) : memo;
+      if(stored === 'local'){
+        item._memoLocal = true;
+        localMemoSet(id, item.memo);
+      } else {
+        delete item._memoLocal;
+        localMemoSet(id, '');
+      }
+      toast(item.memo ? '사유 · 한줄 메모를 저장했습니다.' : '사유 · 한줄 메모를 지웠습니다.', 'ok');
+    } catch(err){
+      console.error('[claim inbox] 사유·메모 저장 실패', err);
+      toast('사유 · 메모를 저장하지 못했습니다. ' + ((err && err.message) || ''), 'err');
+      /* DB 저장 실패 시에도 같은 브라우저에는 남겨 둡니다 */
+      item.memo = memo;
+      item._memoLocal = true;
+      localMemoSet(id, memo);
+    }
+    state.ci.memoSavingId = '';
+    renderClaimInbox();
+    var inp2 = qs('[data-ci-memo-input="' + id + '"]');
+    if(inp2){ try { inp2.focus(); } catch(e) { /* ignore */ } }
+  }
+
   on('claimInbox', 'click', function(e){
     if(!state.staff) return;
     var t = e.target;
     var b;
     if((b = t.closest('#ciSearchClear'))){ clearInboxSearch(true); return; }
+    if((b = t.closest('[data-ci-memo-save]'))){ handleClaimMemoSave(b.dataset.ciMemoSave); return; }
     if((b = t.closest('[data-ci-expand]'))){
       var eid = b.dataset.ciExpand;
       state.ci.expandedId = (state.ci.expandedId === eid) ? null : eid;
@@ -3355,6 +3750,12 @@
     if(e.target && e.target.id === 'ciSearch' && e.key === 'Escape' && state.ci.query){
       e.preventDefault();
       clearInboxSearch(true);
+      return;
+    }
+    /* 한줄 사유·메모 입력창에서 Enter → 저장 */
+    if(e.target && e.target.hasAttribute && e.target.hasAttribute('data-ci-memo-input') && e.key === 'Enter'){
+      e.preventDefault();
+      handleClaimMemoSave(e.target.getAttribute('data-ci-memo-input'));
     }
   });
 
@@ -3405,6 +3806,15 @@
   }
   try {
     syncTypeUi();
+    state.coverages = DEFAULT_COVERAGES.slice();
+    state.signDate = isoToday();
+    if($('fSignDate')) $('fSignDate').value = state.signDate;
+    if($('chkConsentReq')) $('chkConsentReq').checked = state.consentReq !== false;
+    if($('chkConsentOpt')) $('chkConsentOpt').checked = state.consentOpt !== false;
+    if($('chkOtherIns')) $('chkOtherIns').checked = !!state.otherIns;
+    syncCoverageUi();
+    syncPickUi();
+    syncIdNote();
     setAgentParam('');
     setStaff(false);
     paintSigBlank();
